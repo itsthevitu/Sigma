@@ -1,0 +1,55 @@
+{
+  "name": "sigma",
+  "productName": "Sigma",
+  "version": "1.0.0",
+  "description": "Sigma - sistema de gestão",
+  "main": "main.js",
+  "dependencies": {
+    "mysql2": "^3.24.2"
+  },
+  "devDependencies": {
+    "electron": "^44.0.0",
+    "electron-builder": "^26.15.3",
+    "electron-reloader": "^1.2.3"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build": "set CSC_IDENTITY_AUTO_DISCOVERY=false && electron-builder --win",
+    "postbuild": "node copy-build.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "build": {
+    "appId": "com.sigma.app",
+    "productName": "Sigma",
+    "publish": [],
+    "files": [
+      "**/*",
+      "!build_temp",
+      "!setup",
+      "!.env"
+    ],
+    "directories": {
+      "output": "build_temp"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icone.ico",
+      "artifactName": "Sigma-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": true,
+      "include": "build/installer.nsh",
+      "differentialPackage": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SEU-USUARIO/SEU-REPOSITORIO.git"
+  }
+}

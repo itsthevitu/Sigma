@@ -1,0 +1,123 @@
+Telas.produtos = {
+  titulo: 'Produtos e estoque',
+  async montar(raiz, params) {
+    const f = { tipo: '', busca: '', baixo: !!params.baixo, inativos: false };
+    const lista = h('div', {}, carregando());
+
+    const tabs = [['', 'Todos'], ['produto_acabado', 'Produtos']];
+    if (usaProducao()) tabs.push(['materia_prima', 'Matérias-primas']);
+    const abas = h('div', { class: 'abas' }, tabs.map(([v, t]) =>
+      h('button', { type: 'button', class: v === f.tipo ? 'ativa' : '', onclick: e => { f.tipo = v; abas.querySelectorAll('button').forEach(b => b.classList.toggle('ativa', b === e.currentTarget)); carregar(); } }, t)));
+    const busca = entrada('search', { placeholder: 'Nome, código ou código de barras', oninput: debounce(e => { f.busca = e.target.value; carregar(); }) });
+    const baixo = entrada('checkbox', { onchange: e => { f.baixo = e.target.checked; carregar(); } });
+    baixo.checked = f.baixo;
+    const inativos = entrada('checkbox', { onchange: e => { f.inativos = e.target.checked; carregar(); } });
+
+    async function carregar() {
+      try {
+        const linhas = ordenarProdutos(await chamar('produtos:listar', { tipo: f.tipo, busca: f.busca, baixo: f.baixo, apenasAtivos: !f.inativos }));
+        lista.replaceChildren(
+          tabela({
+            linhas, vazioTitulo: 'Nenhum produto encontrado', vazioTexto: f.busca || f.baixo ? 'Ajuste os filtros.' : 'Clique em "+ Novo produto" para cadastrar o primeiro.',
+            classeLinha: p => p.ativo ? '' : 'cancelada',
+            colunas: [
+              { t: 'Código', k: 'codigo', cls: 'nowrap' },
+              { t: 'Produto', f: p => h('div', {}, h('b', {}, p.nome), p.ativo ? null : h('span', { class: 'suave' }, ' (inativo)'), detalhesProduto(p, 6) ? h('div', { class: 'suave' }, detalhesProduto(p, 6)) : null) },
+              { t: 'Tipo', f: p => chip(ROTULO_TIPO_PROD[p.tipo], p.tipo === 'materia_prima' ? '' : 'ok') },
+              { t: 'Em estoque', dir: true, f: p => h('span', { class: 'nowrap' }, p.baixo ? chip('Baixo', Number(p.estoque) <= 0 ? 'perigo' : 'aviso') : null, ' ', `${qtd(p.estoque)} ${p.unidade}`) },
+              { t: 'Mínimo', dir: true, f: p => Number(p.estoque_minimo) ? qtd(p.estoque_minimo) : '—' },
+              { t: 'Custo médio', dir: true, k: 'custo_medio', fmt: 'moeda4' },
+              { t: 'Preço de venda', dir: true, f: p => Number(p.preco_venda) ? moeda(p.preco_venda) : '—' },
+              { t: '', cls: 'acoes', f: p => h('span', {},
+                p.tipo === 'produto_acabado' && usaProducao() ? h('button', { class: 'btn sec mini', onclick: () => editar(p) }, 'Receita') : null,
+                h('button', { class: 'btn sec mini', onclick: () => ir('movimentos', { produto: p }) }, 'Histórico'),
+                h('button', { class: 'btn sec mini', onclick: () => editar(p) }, 'Editar')) }
+            ]
+          }),
+          h('p', { class: 'rodape-lista' }, `${linhas.length} ${linhas.length === 1 ? 'item' : 'itens'}`));
+      } catch (e) { lista.replaceChildren(h('div', { class: 'erro-box' }, e.message)); }
+    }
+
+    // Cadastro e edição no mesmo formulário (inclui a receita: matérias-primas e quantidades de 1 unidade)
+    async function editar(p) {
+      const novo = !p;
+      const ramo = ramoAtual();
+      p = p || { tipo: f.tipo === 'materia_prima' ? 'materia_prima' : 'produto_acabado', unidade: ramo.unidades[0] || 'un', ativo: 1 };
+      let idAtual = p.id || null;
+      const permiteMP = usaProducao();
+      const materiais = permiteMP ? ordenarProdutos(await chamar('produtos:listar', { tipo: 'materia_prima', apenasAtivos: true })) : [];
+      const receitaAtual = !novo && permiteMP && p.tipo === 'produto_acabado' ? await chamar('produtos:receita-ler', { produto_id: p.id }) : [];
+
+      const tipo = seletor([['produto_acabado', 'Produto'], ['materia_prima', 'Matéria-prima']], p.tipo);
+      const codigo = entrada('text', { value: p.codigo || '', maxlength: 40, placeholder: novo ? 'Automático' : '' });
+      const nome = entrada('text', { value: p.nome || '', required: true, maxlength: 150 });
+      const un = entrada('text', { value: p.unidade, list: 'dlUnidades', maxlength: 8, required: true });
+      const custo = entrada('number', { step: 'any', min: '0', value: p.custo_medio ?? 0 });
+      const preco = entrada('number', { step: 'any', min: '0', value: p.preco_venda ?? 0 });
+      const minimo = entrada('number', { step: 'any', min: '0', value: p.estoque_minimo ?? 0 });
+      const inicial = entrada('number', { step: 'any', min: '0', value: 0 });
+      const ativo = entrada('checkbox'); ativo.checked = !!p.ativo;
+
+      // campos do ramo (só para produto)
+      const areaExtras = h('div', {});
+      let extrasRef = null, valoresExtras = extrasDe(p);
+      // receita (só para produto, quando o negócio produz)
+      const areaReceita = h('div', { class: 'painel secao', style: 'gap:10px' });
+      const custoEl = h('strong', {}, moeda(0));
+      let ed = null;
+      const atualizarCusto = () => {
+        if (!ed) return;
+        try { custoEl.textContent = moeda(ed.obter().reduce((s, i) => s + i.quantidade * Number((materiais.find(x => x.id === i.produto_id) || {}).custo_medio || 0), 0)); } catch (_) {}
+      };
+      if (permiteMP && materiais.length) ed = editorItens({ produtos: materiais, modo: 'receita', itens: receitaAtual.map(r => ({ produto_id: r.insumo_id, quantidade: r.quantidade })), aoMudar: atualizarCusto });
+      areaReceita.append(
+        h('h3', {}, 'O que é usado para fazer 1 unidade'),
+        h('p', { class: 'suave' }, 'Escolha a matéria-prima e a quantidade gasta em 1 unidade deste produto. Ex.: 0,3 kg de farinha. Na hora de produzir, o sistema desconta do estoque sozinho.'),
+        ed ? ed.el : h('div', { class: 'aviso-box' }, 'Você ainda não cadastrou matérias-primas. Cadastre-as primeiro (tipo "Matéria-prima") e depois volte aqui para montar a receita.'),
+        ed ? h('div', { class: 'totais', style: 'margin-top:0' }, h('span', { class: 'suave' }, 'Custo estimado de 1 unidade: '), custoEl) : null);
+      atualizarCusto();
+
+      const pintar = () => {
+        const ehProduto = tipo.value === 'produto_acabado';
+        if (extrasRef) valoresExtras = extrasRef.valores();
+        extrasRef = ehProduto && ramo.produto.length ? camposDoRamo(ramo.produto, valoresExtras) : null;
+        areaExtras.replaceChildren(...(extrasRef ? [h('h3', {}, 'Detalhes do produto'), extrasRef.el] : []));
+        areaReceita.hidden = !(ehProduto && permiteMP);
+      };
+      tipo.addEventListener('change', pintar);
+      pintar();
+
+      const mostraTipo = permiteMP || p.tipo === 'materia_prima';
+      const ok = await modal({
+        titulo: novo ? 'Novo produto' : `Editar ${p.nome}`, largo: true, salvar: novo ? 'Cadastrar' : 'Salvar',
+        subtitulo: novo && ramo.dicaProduto ? ramo.dicaProduto : null,
+        corpo: h('div', { class: 'modal-corpo', style: 'padding:0' },
+          h('datalist', { id: 'dlUnidades' }, [...new Set([...ramo.unidades, ...UNIDADES_COMUNS])].map(u => h('option', { value: u }))),
+          h('div', { class: 'linha-campos', style: 'grid-template-columns: 1fr 2fr 1fr' }, mostraTipo ? campo('Tipo', tipo) : h('div'), campo('Nome', nome), campo('Código', codigo, novo ? 'Deixe vazio para gerar sozinho' : null)),
+          h('div', { class: 'linha-campos' }, campo('Unidade', un, 'un, kg, L…'), campo('Preço de venda (R$)', preco), campo(novo ? 'Custo (R$)' : 'Custo médio (R$)', custo, novo ? 'Quanto custa cada unidade' : 'Atualizado a cada compra'),
+            campo('Estoque mínimo', minimo, 'Avisa no Início quando ficar abaixo'), novo ? campo('Quanto você já tem hoje', inicial, 'Quantidade em estoque agora') : h('div')),
+          areaExtras, areaReceita,
+          novo ? null : h('label', { class: 'marcar' }, ativo, 'Produto ativo (inativos não aparecem nas vendas e compras)')),
+        aoSalvar: async () => {
+          const ehProduto = tipo.value === 'produto_acabado';
+          const r = await chamar('produtos:salvar', { id: idAtual, tipo: tipo.value, codigo: codigo.value, nome: nome.value, unidade: un.value,
+            custo_medio: numero(custo.value), preco_venda: numero(preco.value), estoque_minimo: numero(minimo.value), estoque_inicial: numero(inicial.value),
+            extras: ehProduto && extrasRef ? extrasRef.valores() : null, ativo: idAtual && !ativo.checked ? 0 : 1 });
+          idAtual = r.id; codigo.value = r.codigo || codigo.value; // se a receita falhar, tentar de novo não duplica o produto
+          if (ehProduto && permiteMP && ed) await chamar('produtos:receita-salvar', { produto_id: idAtual, itens: ed.obter() });
+        }
+      });
+      if (ok) { toast(novo ? 'Produto cadastrado.' : 'Produto atualizado.', 'ok'); carregar(); }
+    }
+
+    raiz.append(
+      cabecalho('Produtos e estoque', 'Tudo o que você vende, com a quantidade que tem guardada.', h('button', { class: 'btn', onclick: () => rodar(null, () => editar(null)) }, '+ Novo produto')),
+      h('div', { class: 'filtros' }, abas, h('label', { class: 'campo busca' }, h('span', { class: 'rot' }, 'Buscar'), busca),
+        h('label', { class: 'marcar' }, baixo, 'Só abaixo do mínimo'), h('label', { class: 'marcar' }, inativos, 'Mostrar inativos')),
+      lista);
+    await carregar();
+    if (params.novo) editar(null).catch(falha);
+    if (params.ficha) { const p = (await chamar('produtos:listar', {})).find(x => x.id === params.ficha); if (p) editar(p).catch(falha); }
+  }
+};
+const UNIDADES_COMUNS = ['un', 'kg', 'g', 'L', 'mL', 'm', 'cx', 'pç', 'pct', 'par', 'kit'];

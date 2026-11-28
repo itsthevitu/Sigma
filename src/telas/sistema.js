@@ -1,0 +1,164 @@
+// Formulário de conexão com o MySQL (usado na primeira execução e em Configurações)
+function formularioConexao(cfg, aoConectar) {
+  const c = {
+    host: entrada('text', { value: cfg.DB_HOST, required: true, placeholder: 'localhost ou endereço do servidor' }),
+    porta: entrada('number', { value: cfg.DB_PORT, min: '1', max: '65535', required: true }),
+    usuario: entrada('text', { value: cfg.DB_USER, required: true }),
+    senha: entrada('password', { placeholder: cfg.senhaDefinida ? '(manter a senha atual)' : '' }),
+    banco: entrada('text', { value: cfg.DB_NAME, required: true, pattern: '[A-Za-z0-9_$]+' }),
+    ssl: entrada('checkbox')
+  };
+  c.ssl.checked = cfg.DB_SSL === 'true';
+  const msg = h('p', { class: 'msg-erro', role: 'alert' });
+  const coletar = () => ({ DB_HOST: c.host.value, DB_PORT: c.porta.value, DB_USER: c.usuario.value, DB_PASSWORD: c.senha.value, DB_NAME: c.banco.value, DB_SSL: c.ssl.checked ? 'true' : 'false' });
+  const testar = h('button', { type: 'button', class: 'btn sec', onclick: async () => {
+    msg.className = 'msg-erro'; msg.textContent = '';
+    testar.disabled = true;
+    try { await chamar('db:testar', coletar()); msg.className = 'msg-ok'; msg.textContent = 'Conexão com o servidor funcionando.'; }
+    catch (e) { msg.textContent = e.message; } finally { testar.disabled = false; }
+  } }, 'Testar conexão');
+  const salvar = h('button', { type: 'submit', class: 'btn' }, 'Salvar e conectar');
+  return h('form', { style: 'display:grid;gap:12px', onsubmit: async e => {
+    e.preventDefault(); msg.className = 'msg-erro'; msg.textContent = ''; salvar.disabled = true;
+    try { await chamar('db:config-salvar', coletar()); await aoConectar(); }
+    catch (err) { msg.textContent = err.message; } finally { salvar.disabled = false; }
+  } },
+    h('div', { class: 'linha-campos', style: 'grid-template-columns:3fr 1fr' }, campo('Servidor', c.host), campo('Porta', c.porta)),
+    h('div', { class: 'linha-campos dois' }, campo('Usuário', c.usuario), campo('Senha', c.senha)),
+    campo('Nome do banco', c.banco, 'Criado automaticamente se não existir'),
+    h('label', { class: 'marcar' }, c.ssl, 'Usar conexão segura (SSL) — necessário em bancos na nuvem'),
+    msg, h('div', { style: 'display:flex;gap:8px;justify-content:flex-end' }, testar, salvar),
+    cfg.arquivo ? h('p', { class: 'suave' }, `Configuração gravada em ${cfg.arquivo}`) : null);
+}
+
+const kb = n => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+
+Telas.config = {
+  titulo: 'Configurações',
+  async montar(raiz) {
+    const info = Estado.info || await window.sigma.info();
+    const est = await chamar('armazenamento:estado');
+    const secoes = h('div', { class: 'secoes' });
+    const secao = (titulo, ...filhos) => h('section', { class: 'painel secao' }, h('h2', {}, titulo), ...filhos);
+
+    // ---- onde guardar os dados
+    const modoEl = h('div', { class: 'escolhas duas' }, [['local', 'Neste computador', 'Arquivo no seu computador. Não precisa instalar nada.'], ['mysql', 'Banco de dados', 'MySQL. Para usar em mais de um computador.']].map(([id, t, d]) =>
+      h('button', { type: 'button', class: 'escolha' + (id === est.modo ? ' ativa' : ''), onclick: async () => {
+        if (id === est.modo) return;
+        const ok = await confirmar(`Passar a guardar ${id === 'local' ? 'neste computador' : 'no banco de dados'}?`, { titulo: 'Trocar onde os dados ficam', ok: 'Trocar',
+          detalhe: 'Cada lugar tem os seus próprios dados: o que você cadastrou aqui não é copiado para o outro. Você poderá voltar quando quiser. Será preciso entrar de novo.' });
+        if (!ok) return;
+        await rodar(null, async () => { const st = await chamar('armazenamento:definir', { modo: id }); if (!st.conectado) return telaConexao(st.erro); await sair(); });
+      } }, h('b', {}, t), h('span', {}, d))));
+    secoes.append(secao('Onde os dados ficam guardados', modoEl,
+      est.modo === 'local' ? h('p', { class: 'suave' }, `Arquivo: ${est.arquivo || ''}`) : null));
+    if (ehAdmin() && est.modo === 'mysql') {
+      const cfg = await chamar('db:config-ler');
+      secoes.append(secao('Conexão com o banco de dados', h('p', { class: 'suave' }, 'Ao salvar, o programa reconecta e pede o login novamente.'),
+        formularioConexao(cfg, async () => { toast('Conexão atualizada.', 'ok'); await sair(); })));
+    }
+
+    // ---- ramo do negócio
+    if (ehAdmin()) {
+      const produz = entrada('checkbox'); produz.checked = usaProducao();
+      let ramoEscolhido = Estado.config.ramo;
+      const ramo = escolhaRamo(id => { ramoEscolhido = id; produz.checked = RAMOS[id].producao; }, Estado.config.ramo);
+      secoes.append(secao('Ramo do negócio', h('p', { class: 'suave' }, 'O ramo define quais campos aparecem nos produtos e nas vendas. Os dados que você já cadastrou não são apagados.'), ramo.el,
+        h('label', { class: 'marcar' }, produz, 'Eu mesmo(a) produzo o que vendo (mostra matérias-primas, receitas e "Produzir")'),
+        h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => {
+          Estado.config = await chamar('config:salvar', { ramo: ramoEscolhido, usa_producao: produz.checked });
+          montarMenu(); toast('Ramo atualizado.', 'ok');
+        }) }, 'Salvar ramo'))));
+    }
+
+    // ---- cores
+    const cor = lerCores() || CORES_PADRAO;
+    const dest = entrada('color', { value: cor.destaque }), menuCor = entrada('color', { value: cor.menu });
+    const aplicar = () => salvarCores({ destaque: dest.value, menu: menuCor.value });
+    dest.addEventListener('input', aplicar); menuCor.addEventListener('input', aplicar);
+    secoes.append(secao('Cores do sistema', h('p', { class: 'suave' }, 'Escolha um conjunto pronto ou monte o seu. A mudança aparece na hora e fica guardada neste computador.'),
+      h('div', { class: 'cores-prontas' }, CORES_PRONTAS.map(([nome, d, m]) => h('button', { type: 'button', class: 'cor-pronta', title: nome, 'aria-label': nome,
+        style: `background:linear-gradient(135deg, ${d} 50%, ${m} 50%)`, onclick: () => { dest.value = d; menuCor.value = m; aplicar(); } }))),
+      h('div', { class: 'linha-campos', style: 'grid-template-columns: auto auto 1fr; align-items:end' },
+        campo('Cor de destaque', dest, 'Botões e links'), campo('Cor do menu', menuCor, 'Menu e barra de título'),
+        h('div', {}, h('button', { class: 'btn sec', onclick: () => { salvarCores(null); dest.value = CORES_PADRAO.destaque; menuCor.value = CORES_PADRAO.menu; } }, 'Voltar às cores originais')))));
+
+    // ---- minha senha
+    const at = entrada('password', { required: true, autocomplete: 'current-password' }), nv = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' }), nv2 = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' });
+    secoes.append(h('form', { class: 'painel secao', onsubmit: async e => {
+      e.preventDefault();
+      if (nv.value !== nv2.value) return toast('As senhas novas não conferem.', 'erro');
+      await rodar(null, async () => { await chamar('auth:trocar-senha', { atual: at.value, nova: nv.value }); toast('Senha alterada.', 'ok'); e.target.reset(); });
+    } }, h('h2', {}, 'Minha senha'), h('div', { class: 'linha-campos' }, campo('Senha atual', at), campo('Nova senha', nv), campo('Repita a nova senha', nv2)),
+      h('div', {}, h('button', { class: 'btn', type: 'submit' }, 'Alterar senha'))));
+
+    // ---- backup
+    if (ehAdmin()) {
+      const areaBackup = h('div', {});
+      const restaurar = async (arquivo, nome) => {
+        const ok = await confirmar(`Restaurar "${nome}"?`, { titulo: 'Restaurar backup', ok: 'Restaurar', perigo: true,
+          detalhe: 'Todos os dados atuais serão substituídos pelo conteúdo do backup. Antes de restaurar, o programa guarda uma cópia de segurança. Depois você precisará entrar de novo.' });
+        if (!ok) return;
+        await rodar(null, async () => { await chamar('backup:restaurar', { arquivo }); toast('Backup restaurado.', 'ok'); await sair(); });
+      };
+      const pintarBackups = async () => {
+        const b = await chamar('backup:listar');
+        areaBackup.replaceChildren(
+          h('p', { class: 'suave' }, `Pasta dos backups: ${b.pasta}`),
+          tabela({ linhas: b.arquivos, vazioTitulo: 'Nenhum backup ainda', vazioTexto: 'Gere o primeiro backup agora.', colunas: [
+            { t: 'Arquivo', k: 'nome' }, { t: 'Data', f: a => dataHora(a.data.replace('T', ' ')) }, { t: 'Tamanho', dir: true, f: a => kb(a.tamanho) },
+            { t: '', cls: 'acoes', f: a => h('button', { class: 'btn sec mini', onclick: () => restaurar(a.arquivo, a.nome) }, 'Restaurar') }] }));
+      };
+      secoes.append(secao('Backup (cópia de segurança)',
+        h('div', { style: 'display:flex;gap:8px' },
+          h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => { const r = await chamar('backup:gerar'); toast(`Backup salvo: ${r.nome}`, 'ok'); window.sigma.mostrarArquivo(r.arquivo); pintarBackups(); }) }, 'Gerar backup agora'),
+          h('button', { class: 'btn sec', onclick: () => rodar(null, async () => { const a = await window.sigma.escolherBackup(); if (a) restaurar(a, a.split(/[\\/]/).pop()); }) }, 'Restaurar de um arquivo…')),
+        areaBackup));
+      await pintarBackups();
+    }
+
+    // ---- sobre e atualização (GitHub)
+    const btnAtu = h('button', { class: 'btn sec', onclick: () => rodar(btnAtu, async () => {
+      const r = await window.sigma.verificarAtualizacao();
+      const msg = { 'sem-repo': 'Informe o repositório do GitHub (GITHUB_REPO) no arquivo .env para receber atualizações.', atualizado: `Você já está na versão mais recente (${r.versaoAtual}).`,
+        adiada: `Atualização para ${r.versao} adiada.`, erro: `Não foi possível verificar agora.${r.mensagem ? ' ' + r.mensagem : ''}`, ocupado: 'Já há uma verificação em andamento.' }[r.estado];
+      if (msg) toast(msg, r.estado === 'erro' || r.estado === 'sem-repo' ? 'erro' : '');
+    }) }, 'Verificar atualizações');
+    secoes.append(secao('Sobre e atualização', h('p', {}, `${info.nome} · versão ${info.versao}`),
+      h('p', { class: 'suave' }, info.repo ? `Atualizações pelo GitHub: ${info.repo}` : 'Atualizações pelo GitHub: repositório não configurado (GITHUB_REPO no arquivo .env).'),
+      h('p', { class: 'suave' }, `Programa instalado em: ${info.pasta}`), h('p', { class: 'suave' }, `Seus dados e backups ficam em: ${info.dados}`),
+      h('div', {}, btnAtu)));
+
+    raiz.append(cabecalho('Configurações', 'Onde guardar os dados, ramo, cores, senha e backup.'), secoes);
+  }
+};
+
+Telas.usuarios = {
+  titulo: 'Usuários',
+  async montar(raiz) {
+    const lista = h('div', {});
+    async function carregar() {
+      const linhas = await chamar('usuarios:listar');
+      lista.replaceChildren(tabela({ linhas, classeLinha: u => u.ativo ? '' : 'cancelada', colunas: [
+        { t: 'Usuário', f: u => h('b', {}, u.usuario) }, { t: 'Nome', k: 'nome' },
+        { t: 'Perfil', f: u => u.perfil === 'admin' ? chip('Administrador', 'ok') : chip('Operador') },
+        { t: 'Situação', f: u => u.ativo ? 'Ativo' : 'Inativo' }, { t: 'Criado em', f: u => dataBR(u.criado_em) },
+        { t: '', cls: 'acoes', f: u => h('button', { class: 'btn sec mini', onclick: () => editar(u) }, 'Editar') }] }));
+    }
+    async function editar(u) {
+      const novo = !u; u = u || { perfil: 'operador', ativo: 1 };
+      const us = entrada('text', { value: u.usuario || '', required: true, maxlength: 60 }), nome = entrada('text', { value: u.nome || '', required: true, maxlength: 120 });
+      const perfil = seletor([['operador', 'Operador — vende, compra, produz e lança'], ['admin', 'Administrador — também cancela, restaura backup e gerencia usuários']], u.perfil);
+      const senha = entrada('password', { minlength: 6, required: novo, autocomplete: 'new-password' });
+      const ativo = entrada('checkbox'); ativo.checked = !!u.ativo;
+      const ok = await modal({ titulo: novo ? 'Novo usuário' : `Editar ${u.usuario}`, salvar: novo ? 'Cadastrar' : 'Salvar',
+        corpo: h('div', { class: 'modal-corpo', style: 'padding:0' }, h('div', { class: 'linha-campos dois' }, campo('Usuário de login', us), campo('Nome', nome)), campo('Perfil', perfil),
+          campo(novo ? 'Senha' : 'Nova senha', senha, novo ? 'Mínimo de 6 caracteres' : 'Deixe vazio para manter a atual'),
+          novo ? null : h('label', { class: 'marcar' }, ativo, 'Usuário ativo')),
+        aoSalvar: () => chamar('usuarios:salvar', { id: u.id, usuario: us.value, nome: nome.value, perfil: perfil.value, senha: senha.value, ativo: novo ? 1 : ativo.checked ? 1 : 0 }) });
+      if (ok) { toast('Usuário salvo.', 'ok'); carregar(); }
+    }
+    raiz.append(cabecalho('Usuários', 'Quem pode entrar no sistema e com qual perfil.', h('button', { class: 'btn', onclick: () => editar(null) }, '+ Novo usuário')), lista);
+    await carregar();
+  }
+};

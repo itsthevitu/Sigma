@@ -1,0 +1,410 @@
+/* Utilitários de interface compartilhados por todas as telas */
+// append/prepend/replaceChildren do navegador escrevem "null" na tela quando recebem null: aqui valores vazios são ignorados
+['append', 'prepend', 'replaceChildren'].forEach(m => {
+  const original = Element.prototype[m];
+  Element.prototype[m] = function (...filhos) { return original.apply(this, filhos.filter(f => f != null && f !== false)); };
+});
+const Telas = {};          // cada arquivo em telas/ registra: Telas.nome = { titulo, montar(raiz) }
+const Estado = { usuario: null, info: null };
+const chamar = (canal, dados) => window.sigma.chamar(canal, dados);
+const $ = (sel, raiz = document) => raiz.querySelector(sel);
+
+// ---------------------------------------------------------------- criação de elementos
+function h(tag, attrs, ...filhos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  const add = f => {
+    if (f == null || f === false) return;
+    if (Array.isArray(f)) return f.forEach(add);
+    el.append(f instanceof Node ? f : document.createTextNode(String(f)));
+  };
+  filhos.forEach(add);
+  return el;
+}
+
+const ICONES = {
+  painel: '<path d="M2 9.5 8 4l6 5.5M3.5 8.5V14h9V8.5"/>',
+  caixa: '<path d="M2 5l6-3 6 3v6l-6 3-6-3zM2 5l6 3 6-3M8 8v6"/>',
+  setas: '<path d="M3 5h10M10 2l3 3-3 3M13 11H3M6 8l-3 3 3 3"/>',
+  fabrica: '<path d="M2 14V7l4 2V7l4 2V4h4v10zM5 12h1M9 12h1"/>',
+  entrada: '<path d="M8 2v9M4.5 7.5 8 11l3.5-3.5M3 14h10"/>',
+  venda: '<path d="M2 3h2l1.5 7h7L14 5H5M6.5 13.5h.01M12 13.5h.01"/>',
+  pessoas: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13c.4-2.6 2.2-4 4.5-4s4.1 1.4 4.5 4M11 3.3a2.5 2.5 0 0 1 0 4.4M12 9.3c1.5.4 2.5 1.700 2.800 3.700"/>',
+  receber: '<path d="M2 4h12v8H2zM2 7h12M5 10h2"/>',
+  pagar: '<path d="M2 4h12v8H2zM5.5 8h5"/>',
+  fluxo: '<path d="M2 13V3M2 13h12M4.500 10l3-3 2 2 4-5"/>',
+  relatorio: '<path d="M4 2h6l3 3v9H4zM10 2v3h3M6 8h5M6 11h5"/>',
+  usuarios: '<circle cx="8" cy="5" r="2.800"/><path d="M2.500 14c.5-3 2.800-4.500 5.500-4.500s5 1.500 5.500 4.500"/>',
+  config: '<circle cx="8" cy="8" r="2.200"/><path d="M8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M12.600 3.400l-1.400 1.400M4.800 11.200l-1.400 1.400"/>',
+  dashboard: '<path d="M2 13V8M6 13V3M10 13V6M14 13V10"/>',
+  sair: '<path d="M6 2.500H3v11h3M10 5l3 3-3 3M13 8H6"/>'
+};
+const icone = nome => h('span', { html: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${ICONES[nome] || ''}</svg>` });
+
+// ---------------------------------------------------------------- formatação
+const moeda = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const moeda4 = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const qtd = n => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const dataBR = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : '';
+const dataHora = s => s ? `${dataBR(s)} ${String(s).slice(11, 16)}` : '';
+function hojeISO(deslocDias = 0) {
+  const d = new Date(); d.setDate(d.getDate() + deslocDias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const inicioMesISO = () => hojeISO().slice(0, 8) + '01';
+const numero = v => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+const ROTULO_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', boleto: 'Boleto', prazo: 'A prazo' };
+const ROTULO_ORIGEM = { compra: 'Compra', venda: 'Venda', producao_consumo: 'Consumo na produção', producao_entrada: 'Produção', ajuste: 'Ajuste', perda: 'Perda', uso_interno: 'Uso interno', inventario: 'Inventário', estorno: 'Estorno' };
+const ROTULO_TIPO_PROD = { produto_acabado: 'Produto', materia_prima: 'Matéria-prima' };
+// Produtos sempre aparecem antes das matérias-primas
+const ordenarProdutos = lista => [...lista].sort((a, b) => (a.tipo === b.tipo ? a.nome.localeCompare(b.nome, 'pt-BR') : a.tipo === 'produto_acabado' ? -1 : 1));
+
+// ---------------------------------------------------------------- ramos de negócio
+// Cada ramo define campos extras do produto (e da venda) e se o negócio produz o que vende.
+const RAMOS = {
+  personalizados: {
+    nome: 'Personalizados e encomendas', desc: 'Canecas, copos, lembrancinhas, topos de bolo… feitos sob pedido.', producao: true,
+    unidades: ['un', 'cx', 'pç', 'kit', 'm', 'kg'],
+    produto: [{ k: 'tema', t: 'Tema / modelo', dica: 'Ex.: Flork, Unicórnio' }, { k: 'tamanho', t: 'Tamanho / medida', dica: 'Ex.: 350 ml, 20 cm' }, { k: 'cor', t: 'Cor' }, { k: 'prazo', t: 'Prazo de produção (dias)', tipo: 'number' }],
+    venda: [{ k: 'entrega', t: 'Data de entrega', tipo: 'date' }, { k: 'personalizacao', t: 'O que será personalizado', tipo: 'textarea', dica: 'Nome, tema, cores, arte…' }]
+  },
+  roupas: {
+    nome: 'Loja de roupas', desc: 'Roupas, calçados e acessórios.', producao: false, unidades: ['un', 'pç', 'par'],
+    produto: [{ k: 'marca', t: 'Marca' }, { k: 'tamanho', t: 'Tamanho', tipo: 'select', opcoes: ['PP', 'P', 'M', 'G', 'GG', 'XG', 'Único', '34', '36', '38', '40', '42', '44', '46'] }, { k: 'cor', t: 'Cor' },
+      { k: 'genero', t: 'Público', tipo: 'select', opcoes: ['Feminino', 'Masculino', 'Infantil', 'Unissex'] }, { k: 'colecao', t: 'Coleção / temporada' }],
+    venda: [], dicaProduto: 'Cadastre cada tamanho e cor como um produto (ex.: Camiseta básica M azul).'
+  },
+  perfumaria: {
+    nome: 'Perfumaria e cosméticos', desc: 'Perfumes, cremes, maquiagem e afins.', producao: false, unidades: ['un', 'mL', 'cx'],
+    produto: [{ k: 'marca', t: 'Marca' }, { k: 'volume', t: 'Volume (mL)', tipo: 'number' },
+      { k: 'familia', t: 'Família olfativa', tipo: 'select', opcoes: ['Cítrica', 'Floral', 'Amadeirada', 'Oriental', 'Doce', 'Fresca', 'Aromática'] },
+      { k: 'concentracao', t: 'Concentração', tipo: 'select', opcoes: ['Body splash', 'Eau de Cologne', 'Eau de Toilette', 'Eau de Parfum', 'Parfum'] },
+      { k: 'genero', t: 'Público', tipo: 'select', opcoes: ['Feminino', 'Masculino', 'Unissex'] }, { k: 'validade', t: 'Validade', tipo: 'date' }],
+    venda: []
+  },
+  mercado: {
+    nome: 'Mercado / mercearia', desc: 'Alimentos, bebidas e produtos do dia a dia.', producao: false, unidades: ['un', 'kg', 'g', 'L', 'mL', 'cx', 'pct', 'dz'],
+    produto: [{ k: 'codigo_barras', t: 'Código de barras', dica: 'Na venda, digite ou leia o código para achar o produto' }, { k: 'marca', t: 'Marca' },
+      { k: 'categoria', t: 'Seção', tipo: 'select', opcoes: ['Mercearia', 'Bebidas', 'Hortifruti', 'Açougue', 'Frios e laticínios', 'Padaria', 'Limpeza', 'Higiene', 'Outros'] }, { k: 'validade', t: 'Validade', tipo: 'date' }],
+    venda: []
+  },
+  outro: {
+    nome: 'Outro ramo', desc: 'Qualquer outro tipo de negócio.', producao: true, unidades: ['un', 'kg', 'g', 'L', 'mL', 'm', 'cx', 'pç', 'pct'],
+    produto: [{ k: 'marca', t: 'Marca' }, { k: 'categoria', t: 'Categoria' }], venda: []
+  }
+};
+const ramoAtual = () => RAMOS[Estado.config && Estado.config.ramo] || RAMOS.outro;
+const usaProducao = () => (Estado.config ? Estado.config.usa_producao === '1' : true);
+const extrasDe = p => { try { return JSON.parse(p.extras || '{}') || {}; } catch (_) { return {}; } };
+const detalhesProduto = (p, max = 3) => Object.values(extrasDe(p)).filter(Boolean).slice(0, max).map(v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? dataBR(v) : v)).join(' / ');
+
+// Campos específicos do ramo (produto ou venda). valores() devolve { chave: texto }.
+function camposDoRamo(defs, atuais = {}) {
+  const refs = defs.map(c => {
+    let el;
+    if (c.tipo === 'select') el = seletor([['', '—'], ...c.opcoes.map(o => [o, o])], atuais[c.k] || '');
+    else if (c.tipo === 'textarea') el = h('textarea', { maxlength: 300 }, atuais[c.k] || '');
+    else el = entrada(c.tipo || 'text', { value: atuais[c.k] || '', maxlength: 100, ...(c.tipo === 'number' ? { step: 'any', min: '0' } : {}) });
+    return { c, el };
+  });
+  const nodes = refs.map(({ c, el }) => { const n = campo(c.t, el, c.dica); if (c.tipo === 'textarea') n.classList.add('span-todos'); return n; });
+  return { el: h('div', { class: 'linha-campos' }, nodes), valores: () => Object.fromEntries(refs.map(({ c, el }) => [c.k, el.value])) };
+}
+
+function formatar(f, v) {
+  if (v == null || v === '') return '';
+  switch (f) {
+    case 'moeda': return moeda(v);
+    case 'moeda4': return moeda4(v);
+    case 'qtd': return qtd(v);
+    case 'dt': return dataHora(v);
+    case 'data': return dataBR(v);
+    default: return String(v);
+  }
+}
+
+// ---------------------------------------------------------------- avisos
+function toast(msg, tipo = '') {
+  const el = h('div', { class: 'toast ' + tipo, role: 'status' }, msg);
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), tipo === 'erro' ? 6500 : 3200);
+}
+const falha = e => { console.error(e); toast(e && e.message ? e.message : String(e), 'erro'); };
+
+// Executa uma ação assíncrona; mostra o erro em aviso e desabilita o botão enquanto roda
+async function rodar(botao, fn) {
+  if (botao) botao.disabled = true;
+  try { return await fn(); } catch (e) { falha(e); } finally { if (botao) botao.disabled = false; }
+}
+
+// ---------------------------------------------------------------- modal
+function modal({ titulo, subtitulo, corpo, largo, salvar = 'Salvar', cancelar = 'Cancelar', aoSalvar, perigo, extra }) {
+  return new Promise(resolve => {
+    let resultado = false;
+    const dlg = h('dialog', { class: 'modal' + (largo ? ' largo' : '') });
+    const erro = h('div', { class: 'erro-box', role: 'alert', hidden: true });
+    const fechar = v => { resultado = v; dlg.close(); };
+    const btnOk = h('button', { type: 'submit', class: 'btn' + (perigo ? ' perigo' : '') }, salvar);
+    const form = h('form', {
+      novalidate: false,
+      onsubmit: async e => {
+        e.preventDefault();
+        if (!aoSalvar) return fechar(true);
+        btnOk.disabled = true; erro.hidden = true;
+        try {
+          const r = await aoSalvar();
+          if (r !== false) fechar(r === undefined ? true : r);
+        } catch (err) { erro.textContent = err.message || String(err); erro.hidden = false; erro.scrollIntoView({ block: 'nearest' }); }
+        finally { btnOk.disabled = false; }
+      }
+    },
+      h('div', { class: 'modal-cab' }, h('h2', {}, titulo), subtitulo ? h('p', {}, subtitulo) : null),
+      h('div', { class: 'modal-corpo' }, corpo, erro),
+      h('div', { class: 'modal-rod' },
+        extra ? h('span', { class: 'esq' }, extra) : null,
+        cancelar ? h('button', { type: 'button', class: 'btn sec', onclick: () => fechar(false) }, cancelar) : null,
+        salvar ? btnOk : null));
+    dlg.append(form);
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(resultado); });
+    document.body.append(dlg);
+    dlg.showModal();
+    const primeiro = form.querySelector('input:not([type=hidden]):not([disabled]), select, textarea');
+    if (primeiro) primeiro.focus();
+  });
+}
+
+const confirmar = (mensagem, { titulo = 'Confirmar', ok = 'Confirmar', perigo = false, detalhe } = {}) =>
+  modal({ titulo, corpo: h('div', {}, h('p', {}, mensagem), detalhe ? h('p', { class: 'suave' }, detalhe) : null), salvar: ok, perigo });
+
+// ---------------------------------------------------------------- componentes
+function campo(rotulo, input, dica) {
+  return h('label', { class: 'campo' }, h('span', { class: 'rot' }, rotulo), input, dica ? h('small', {}, dica) : null);
+}
+const entrada = (tipo, props = {}) => h('input', { type: tipo, ...props });
+function seletor(opcoes, valor, props = {}) {
+  const s = h('select', props, opcoes.map(([v, t]) => h('option', { value: v }, t)));
+  if (valor != null) s.value = valor;
+  return s;
+}
+const chip = (texto, tipo = '') => h('span', { class: 'chip ' + tipo }, texto);
+
+function cabecalho(titulo, sub, ...acoes) {
+  return h('div', { class: 'cab' },
+    h('div', {}, h('h1', {}, titulo), sub ? h('p', { class: 'sub' }, sub) : null),
+    h('div', { class: 'acoes' }, acoes));
+}
+
+function vazio(titulo, texto) { return h('div', { class: 'vazio' }, h('strong', {}, titulo), texto || ''); }
+
+// colunas: { t: título, k: chave, f: (linha) => conteúdo, dir: alinhar à direita, cls }
+function tabela({ colunas, linhas, vazioTitulo = 'Nada por aqui', vazioTexto = '', aoClicar, classeLinha, rodape }) {
+  if (!linhas.length) return h('div', { class: 'tabela-wrap' }, vazio(vazioTitulo, vazioTexto));
+  const tb = h('tbody', {}, linhas.map(r => h('tr', { class: [aoClicar ? 'clicavel' : '', classeLinha ? classeLinha(r) : ''].join(' ').trim(), onclick: aoClicar ? () => aoClicar(r) : null },
+    colunas.map(c => h('td', { class: [c.dir ? 'dir' : '', c.cls || ''].join(' ').trim() }, c.f ? c.f(r) : (c.fmt ? formatar(c.fmt, r[c.k]) : r[c.k]))))));
+  const tf = rodape ? h('tfoot', {}, h('tr', {}, colunas.map((c, i) => h('td', { class: c.dir ? 'dir' : '' }, rodape[i] ?? '')))) : null;
+  return h('div', { class: 'tabela-wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, colunas.map(c => h('th', { class: c.dir ? 'dir' : '' }, c.t)))), tb, tf));
+}
+
+// Mostra um indicador simples enquanto carrega
+const carregando = () => h('div', { class: 'vazio' }, 'Carregando…');
+
+// ---------------------------------------------------------------- editor de itens (compra, venda, ficha técnica)
+let _uid = 0;
+const rotuloProduto = p => { const d = detalhesProduto(p, 2); return `${p.codigo} · ${p.nome}${d ? ` (${d})` : ''}`; };
+
+// modo: 'venda' (preço de venda) | 'compra' (custo) | 'receita' (só quantidade)
+function editorItens({ produtos, modo, itens = [], aoMudar = () => {} }) {
+  const mapa = new Map(produtos.map(p => [rotuloProduto(p), p]));
+  const dl = h('datalist', { id: 'dl' + (++_uid) }, produtos.map(p => h('option', { value: rotuloProduto(p) })));
+  const linhas = [];
+  const tbody = h('tbody');
+  const mostraValor = modo !== 'receita';
+
+  const norm = t => String(t || '').trim().toLowerCase();
+  // Acha o produto pelo texto digitado: item da lista, código, código de barras ou (ao sair do campo) parte única do nome
+  function acharProduto(texto, parcial) {
+    const t = norm(texto);
+    if (!t) return null;
+    return mapa.get(texto) || produtos.find(p => norm(p.codigo) === t) || produtos.find(p => norm(extrasDe(p).codigo_barras) === t)
+      || (parcial ? (() => { const r = produtos.filter(p => norm(p.nome).includes(t)); return r.length === 1 ? r[0] : null; })() : null);
+  }
+
+  function recalcular() {
+    linhas.forEach(l => {
+      const sub = numero(l.qtd.value) * numero(l.val ? l.val.value : 0);
+      l.sub.textContent = mostraValor ? moeda(sub) : '';
+      if (modo === 'venda' && l.produto) {
+        const falta = numero(l.qtd.value) > Number(l.produto.estoque);
+        l.est.textContent = `${qtd(l.produto.estoque)} ${l.produto.unidade}`;
+        l.est.className = 'suave nowrap' + (falta ? ' neg' : '');
+      }
+    });
+    aoMudar();
+  }
+
+  function adicionar(ini = {}) {
+    const l = { produto: null };
+    l.prod = entrada('text', { list: dl.id, placeholder: modo === 'receita' ? 'Escolha a matéria-prima' : 'Nome, código ou código de barras', autocomplete: 'off' });
+    l.qtd = entrada('number', { step: 'any', min: '0', placeholder: '0', value: ini.quantidade ?? '' });
+    l.un = h('span', { class: 'suave' });
+    l.est = h('span', { class: 'suave nowrap' });
+    l.sub = h('span', {});
+    if (mostraValor) l.val = entrada('number', { step: 'any', min: '0', placeholder: '0,00', value: ini.valor ?? '' });
+    const escolher = (parcial) => {
+      const p = acharProduto(l.prod.value, parcial === true);
+      if (p && l.prod.value !== rotuloProduto(p)) l.prod.value = rotuloProduto(p);
+      l.produto = p || null;
+      l.un.textContent = p ? p.unidade : '';
+      if (p && mostraValor && !numero(l.val.value)) l.val.value = modo === 'venda' ? p.preco_venda : (Number(p.custo_medio) || '');
+      if (p && linhas[linhas.length - 1] === l) adicionar(); // sempre sobra uma linha em branco
+      recalcular();
+    };
+    l.prod.addEventListener('input', () => escolher(false));
+    l.prod.addEventListener('change', () => escolher(true));
+    [l.qtd, l.val].forEach(i => i && i.addEventListener('input', recalcular));
+    // Enter passa para o próximo campo (e não envia o formulário por engano)
+    const proximo = { prod: () => l.qtd, qtd: () => l.val || null, val: null };
+    [['prod', l.prod], ['qtd', l.qtd], ['val', l.val]].forEach(([nome, el]) => el && el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (nome === 'prod') escolher(true);
+      const alvo = proximo[nome] && proximo[nome]();
+      if (alvo) return alvo.focus();
+      const i = linhas.indexOf(l);
+      (linhas[i + 1] || adicionar()).prod.focus();
+    }));
+    const tr = h('tr', {},
+      h('td', {}, l.prod),
+      h('td', { class: 'col-qtd' }, l.qtd),
+      h('td', { style: 'width:44px' }, l.un),
+      modo === 'venda' ? h('td', {}, l.est) : null,
+      mostraValor ? h('td', { class: 'col-val' }, l.val) : null,
+      mostraValor ? h('td', { class: 'col-sub' }, l.sub) : null,
+      h('td', { class: 'col-x' }, h('button', { type: 'button', class: 'btn sec mini', title: 'Remover item', 'aria-label': 'Remover item', onclick: () => { linhas.splice(linhas.indexOf(l), 1); tr.remove(); recalcular(); } }, '✕')));
+    l.tr = tr; linhas.push(l); tbody.append(tr);
+    if (ini.produto_id) {
+      const p = produtos.find(x => x.id === ini.produto_id);
+      if (p) { l.prod.value = rotuloProduto(p); l.produto = p; l.un.textContent = p.unidade; }
+    }
+    recalcular();
+    return l;
+  }
+
+  const rotValor = modo === 'venda' ? 'Preço unit.' : 'Custo unit.';
+  const el = h('div', {}, dl,
+    h('table', { class: 'itens-tabela' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Produto'), h('th', {}, 'Quantidade'), h('th', {}, ''), modo === 'venda' ? h('th', {}, 'Em estoque') : null,
+        mostraValor ? h('th', {}, rotValor) : null, mostraValor ? h('th', { class: 'dir' }, 'Subtotal') : null, h('th', {}, ''))),
+      tbody),
+    h('button', { type: 'button', class: 'btn sec mini', style: 'margin-top:6px', onclick: () => adicionar().prod.focus() }, '+ Adicionar item'));
+
+  itens.forEach(adicionar);
+  if (!itens.length) adicionar();
+
+  return {
+    el,
+    total: () => linhas.reduce((s, l) => s + numero(l.qtd.value) * numero(l.val ? l.val.value : 0), 0),
+    // devolve os itens preenchidos; lança erro se alguma linha tiver texto sem produto válido
+    obter() {
+      const out = [];
+      for (const l of linhas) {
+        if (!l.prod.value.trim() && !numero(l.qtd.value)) continue;
+        if (!l.produto) throw new Error(`Produto não encontrado: "${l.prod.value}". Escolha um item da lista.`);
+        out.push({ produto_id: l.produto.id, insumo_id: l.produto.id, quantidade: numero(l.qtd.value),
+          preco_unit: modo === 'venda' ? numero(l.val.value) : undefined, custo_unit: modo === 'compra' ? numero(l.val.value) : undefined });
+      }
+      return out;
+    }
+  };
+}
+
+// ---------------------------------------------------------------- exportação (CSV e PDF)
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function csvDe(colunas, linhas) {
+  const cel = (c, r) => {
+    const v = r[c.k];
+    if (v == null) return '';
+    if (['moeda', 'moeda4', 'qtd'].includes(c.f)) return String(Number(v)).replace('.', ',');
+    return c.f ? formatar(c.f, v) : String(v);
+  };
+  const protege = s => /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return [colunas.map(c => protege(c.t)).join(';'), ...linhas.map(r => colunas.map(c => protege(cel(c, r))).join(';'))].join('\r\n');
+}
+
+function htmlRelatorio({ titulo, periodo, colunas, linhas, totais }) {
+  const dir = c => ['moeda', 'moeda4', 'qtd'].includes(c.f) ? ' class="d"' : '';
+  const corpo = linhas.map(r => `<tr>${colunas.map(c => `<td${dir(c)}>${esc(formatar(c.f, r[c.k]))}</td>`).join('')}</tr>`).join('');
+  const rod = totais ? `<tr class="t">${colunas.map((c, i) => `<td${dir(c)}>${esc(totais[i] ?? '')}</td>`).join('')}</tr>` : '';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
+    body{font:11px "Segoe UI",Arial,sans-serif;color:#172221;margin:0}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 14px;color:#555}
+    table{width:100%;border-collapse:collapse}th{background:#eef2f1;text-align:left;padding:5px 6px;border-bottom:1.5px solid #0b3b3b;font-size:10.5px}
+    td{padding:4px 6px;border-bottom:1px solid #dde3e1}.d{text-align:right}.t td{font-weight:700;border-top:1.5px solid #0b3b3b;background:#f5f8f7}
+    </style></head><body ${colunas.length > 6 ? 'data-paisagem' : ''}><h1>${esc(titulo)}</h1><p>${esc(periodo || '')} · emitido em ${dataHora(new Date().toISOString().replace('T', ' '))}</p>
+    <table><thead><tr>${colunas.map(c => `<th${dir(c)}>${esc(c.t)}</th>`).join('')}</tr></thead><tbody>${corpo}${rod}</tbody></table></body></html>`;
+}
+
+async function exportar(tipo, rel) {
+  const base = rel.titulo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_');
+  const caminho = tipo === 'csv'
+    ? await window.sigma.exportarCSV(`${base}.csv`, csvDe(rel.colunas, rel.linhas))
+    : await window.sigma.exportarPDF(`${base}.pdf`, htmlRelatorio(rel));
+  if (caminho) { toast('Arquivo salvo.', 'ok'); window.sigma.mostrarArquivo(caminho); }
+}
+
+// ---------------------------------------------------------------- cores do sistema
+const CORES_PADRAO = { destaque: '#0f6f6a', menu: '#0b3b3b' };
+const CORES_PRONTAS = [
+  ['Petróleo', '#0f6f6a', '#0b3b3b'], ['Azul', '#2563eb', '#12284f'], ['Roxo', '#7c3aed', '#2a1550'], ['Rosa', '#db2777', '#4a1230'],
+  ['Vinho', '#be123c', '#3f0f1b'], ['Laranja', '#d9680a', '#3d2210'], ['Verde', '#2f855a', '#10331f'], ['Grafite', '#475569', '#1e2733']
+];
+function hexParaHsl(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let hh = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    hh = (hh * 60 + 360) % 360;
+  }
+  return [hh, s * 100, l * 100];
+}
+const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(Math.max(0, Math.min(100, s)))}% ${Math.round(Math.max(0, Math.min(100, l)))}%)`;
+
+function lerCores() {
+  try { return JSON.parse(localStorage.getItem('sigma_cores')) || null; } catch (_) { return null; }
+}
+function salvarCores(c) {
+  try { c ? localStorage.setItem('sigma_cores', JSON.stringify(c)) : localStorage.removeItem('sigma_cores'); } catch (_) {}
+  aplicarCores();
+}
+// Aplica as cores escolhidas por cima do tema (claro/escuro)
+function aplicarCores() {
+  const st = document.documentElement.style, c = lerCores();
+  const vars = ['--prim', '--prim-h', '--prim-texto', '--chrome', '--chrome-2', '--chrome-texto', '--chrome-suave'];
+  vars.forEach(v => st.removeProperty(v));
+  if (!c) return;
+  const escuro = document.documentElement.dataset.tema === 'escuro';
+  const [dh, ds, dl] = hexParaHsl(c.destaque);
+  const pl = escuro ? Math.max(dl, 58) : Math.min(dl, 48);
+  st.setProperty('--prim', hsl(dh, ds, pl));
+  st.setProperty('--prim-h', hsl(dh, ds, escuro ? pl + 8 : pl - 8));
+  st.setProperty('--prim-texto', pl > 52 ? '#08201e' : '#ffffff');
+  const [mh, ms, ml] = hexParaHsl(c.menu);
+  const cl = escuro ? Math.min(ml * 0.6, 14) : Math.min(ml, 30); // o menu fica sempre escuro, para o texto branco ler bem
+  st.setProperty('--chrome', hsl(mh, Math.min(ms, 60), cl));
+  st.setProperty('--chrome-2', hsl(mh, Math.min(ms, 55), cl + 8));
+  st.setProperty('--chrome-texto', hsl(mh, Math.min(ms, 25), 90));
+  st.setProperty('--chrome-suave', hsl(mh, Math.min(ms, 25), 68));
+}

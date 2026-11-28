@@ -1,0 +1,6 @@
+node_modules
+build_temp
+setup
+.env
+.env.example
+backup

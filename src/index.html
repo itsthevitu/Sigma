@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sigma</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Barra de título própria: faz parte da janela e usa a mesma cor do menu lateral -->
+  <header id="titlebar">
+    <img class="tb-logo" src="../assets/logo.png" alt="">
+    <span class="tb-nome">Sigma</span>
+    <span class="tb-tela" id="tbTela"></span>
+    <span class="tb-usuario" id="tbUsuario"></span>
+    <div class="tb-btns">
+      <button type="button" id="btnTema" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg>
+      </button>
+      <button type="button" id="btnMin" title="Minimizar" aria-label="Minimizar">
+        <svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 5h10" stroke="currentColor"/></svg>
+      </button>
+      <button type="button" id="btnMax" title="Maximizar / Restaurar" aria-label="Maximizar">
+        <svg class="ico-max" viewBox="0 0 10 10" width="10" height="10" fill="none"><rect x=".5" y=".5" width="9" height="9" stroke="currentColor"/></svg>
+        <svg class="ico-rest" viewBox="0 0 10 10" width="10" height="10" fill="none"><path d="M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z" stroke="currentColor"/></svg>
+      </button>
+      <button type="button" id="btnFechar" class="fechar" title="Fechar" aria-label="Fechar">
+        <svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="corpo">
+    <!-- Conexão com o banco -->
+    <section id="telaConexao" class="tela-cheia" hidden></section>
+    <!-- Login / primeiro acesso -->
+    <section id="telaLogin" class="tela-cheia" hidden></section>
+
+    <!-- Aplicativo -->
+    <div id="app" hidden>
+      <nav id="menu" aria-label="Menu principal"></nav>
+      <div id="painelConteudo">
+        <div id="conteudo" tabindex="-1"></div>
+        <footer id="statusbar">
+          <span id="sbConexao" class="sb-conexao"></span>
+          <span id="sbVersao"></span>
+        </footer>
+      </div>
+    </div>
+  </main>
+
+  <div id="progressoAtualizacao" class="modal-fundo" hidden>
+    <div class="modal-caixa progresso-card">
+      <h2>Atualizando o Sigma</h2>
+      <p id="progTexto" class="suave">Preparando a atualização…</p>
+      <div class="progresso-trilho"><div id="progBarra" class="progresso-barra"></div></div>
+      <p id="progPct" class="suave">0%</p>
+    </div>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="ui.js"></script>
+  <script src="telas/painel.js"></script>
+  <script src="telas/dashboard.js"></script>
+  <script src="telas/produtos.js"></script>
+  <script src="telas/movimentos.js"></script>
+  <script src="telas/documentos.js"></script>
+  <script src="telas/vendas.js"></script>
+  <script src="telas/producao.js"></script>
+  <script src="telas/parceiros.js"></script>
+  <script src="telas/financeiro.js"></script>
+  <script src="telas/relatorios.js"></script>
+  <script src="telas/sistema.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
