@@ -1,5 +1,6 @@
 Telas.painel = {
   titulo: 'Início',
+  cache: false,
   async montar(raiz) {
     const d = await chamar('painel:resumo');
     const diaSemana = new Date(d.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -19,21 +20,21 @@ Telas.painel = {
     // estoque abaixo do mínimo
     const baixo = h('section', { class: 'bloco' },
       h('header', {}, h('h2', {}, 'Estoque abaixo do mínimo'), h('button', { class: 'btn-link', onclick: () => ir('produtos', { baixo: true }) }, 'Ver todos')),
-      d.baixo.length ? d.baixo.map(p => {
+      h('div', { class: 'rolagem' }, d.baixo.length ? d.baixo.map(p => {
         const pct = Math.max(0, Math.min(100, Number(p.estoque) / Number(p.estoque_minimo) * 100));
         return h('div', { class: 'item-lista' },
           h('div', { class: 'princ' }, h('b', {}, p.nome), h('span', {}, `${p.codigo} · ${ROTULO_TIPO_PROD[p.tipo]}`)),
           h('div', { class: 'nivel' + (Number(p.estoque) <= 0 ? ' zero' : ''), title: `${Math.round(pct)}% do mínimo` }, h('i', { style: `width:${pct}%` })),
           h('div', { class: 'dir nowrap' }, h('b', {}, `${qtd(p.estoque)} ${p.unidade}`), h('div', { class: 'suave' }, `mín. ${qtd(p.estoque_minimo)}`)));
-      }) : vazio('Estoque em dia', 'Nenhum produto ativo abaixo do mínimo.'));
+      }) : vazio('Estoque em dia', 'Nenhum produto ativo abaixo do mínimo.')));
 
     // contas dos próximos 7 dias
     const contas = h('section', { class: 'bloco' },
       h('header', {}, h('h2', {}, 'Contas vencidas e dos próximos 7 dias'), h('button', { class: 'btn-link', onclick: () => ir('receber') }, 'Financeiro')),
-      d.proximos.length ? d.proximos.map(l => h('div', { class: 'item-lista' },
+      h('div', { class: 'rolagem' }, d.proximos.length ? d.proximos.map(l => h('div', { class: 'item-lista' },
         h('div', { class: 'princ' }, h('b', {}, l.descricao), h('span', {}, `${l.tipo === 'receber' ? 'Receber' : 'Pagar'}${l.parceiro ? ' · ' + l.parceiro : ''}`)),
         h('div', { class: 'dir nowrap' }, h('b', { class: l.tipo === 'receber' ? 'pos' : 'neg' }, moeda(l.valor)),
-          h('div', {}, Number(l.vencido) ? chip('Vencido ' + dataBR(l.vencimento), 'perigo') : h('span', { class: 'suave' }, dataBR(l.vencimento)))))) : vazio('Sem vencimentos próximos', ''));
+          h('div', {}, Number(l.vencido) ? chip('Vencido ' + dataBR(l.vencimento), 'perigo') : h('span', { class: 'suave' }, dataBR(l.vencimento)))))) : vazio('Sem vencimentos próximos', '')));
 
     // vendas dos últimos 7 dias
     const mapa = new Map(d.vendas7.map(v => [String(v.dia).slice(0, 10), Number(v.total)]));
@@ -48,9 +49,9 @@ Telas.painel = {
 
     const ultimas = h('section', { class: 'bloco' },
       h('header', {}, h('h2', {}, 'Últimas movimentações'), h('button', { class: 'btn-link', onclick: () => ir('movimentos') }, 'Ver histórico')),
-      d.ultimas.length ? d.ultimas.map(m => h('div', { class: 'item-lista' },
+      h('div', { class: 'rolagem' }, d.ultimas.length ? d.ultimas.map(m => h('div', { class: 'item-lista' },
         h('div', { class: 'princ' }, h('b', {}, m.produto), h('span', {}, `${ROTULO_ORIGEM[m.origem] || m.origem} · ${dataHora(m.criado_em)}`)),
-        h('b', { class: 'nowrap ' + (m.tipo === 'entrada' ? 'pos' : 'neg') }, `${m.tipo === 'entrada' ? '+' : '−'}${qtd(m.quantidade)} ${m.unidade}`))) : vazio('Sem movimentações ainda', 'Cadastre produtos e registre uma compra para começar.'));
+        h('b', { class: 'nowrap ' + (m.tipo === 'entrada' ? 'pos' : 'neg') }, `${m.tipo === 'entrada' ? '+' : '−'}${qtd(m.quantidade)} ${m.unidade}`))) : vazio('Sem movimentações ainda', 'Cadastre produtos e registre uma compra para começar.')));
 
     const atalho = (ico, titulo, dica, acao, destaque) => h('button', { type: 'button', class: 'atalho' + (destaque ? ' destaque' : ''), onclick: acao },
       icone(ico), h('b', {}, titulo), h('span', {}, dica));
@@ -73,12 +74,9 @@ Telas.painel = {
       ['Registre uma compra de mercadoria', 'O estoque aumenta e o custo médio é calculado sozinho.', d.total_compras > 0, () => ir('compras', { novo: true })],
       ['Registre sua primeira venda', 'O estoque baixa e o dinheiro entra no caixa.', d.total_vendas > 0, () => ir('vendas')]
     ];
-    const comeco = d.total_vendas === 0 ? h('section', { class: 'bloco', style: 'margin-bottom:18px' },
-      h('header', {}, h('h2', {}, 'Primeiros passos')),
-      passos.map(([t, dica, feito, acao], i) => h('div', { class: 'item-lista' },
-        h('span', { class: 'passo' + (feito ? ' feito' : '') }, feito ? '✓' : String(i + 1)),
-        h('div', { class: 'princ' }, h('b', {}, t), h('span', {}, dica)),
-        feito ? chip('Feito', 'ok') : h('button', { class: 'btn sec mini', onclick: acao }, 'Fazer agora')))) : null;
+    const comeco = d.total_vendas === 0 ? h('div', { class: 'painel faixa-passos' }, h('span', { class: 'tit' }, 'Primeiros passos:'),
+      passos.map(([t, dica, feito, acao], i) => h('button', { type: 'button', class: 'p' + (feito ? ' feito' : ''), title: dica, onclick: acao },
+        h('span', { class: 'passo' + (feito ? ' feito' : '') }, feito ? '✓' : String(i + 1)), t))) : null;
 
     raiz.append(
       cabecalho(`Olá, ${(Estado.usuario.nome || '').split(' ')[0]}!`, diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1)),

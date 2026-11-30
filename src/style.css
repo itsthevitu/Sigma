@@ -78,7 +78,7 @@ body.janela-max .ico-max { display: none; }
   flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg);
   border-top-left-radius: 14px; overflow: hidden;
 }
-#conteudo { flex: 1; min-height: 0; overflow: auto; padding: 22px 28px 28px; outline: none; }
+#conteudo { flex: 1; min-height: 0; overflow: hidden; padding: 16px 24px 12px; outline: none; display: flex; flex-direction: column; }
 #statusbar {
   flex: 0 0 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
   font-size: 12px; color: var(--suave); border-top: 1px solid var(--borda); background: var(--sup);
@@ -96,8 +96,8 @@ body.janela-max .ico-max { display: none; }
 .msg-ok { color: var(--verde); }
 
 /* ---------- cabeçalho de tela ---------- */
-.cab { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.cab h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.cab { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; flex: none; }
+.cab h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .cab .sub { color: var(--suave); margin-top: 2px; }
 .cab .acoes { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -339,3 +339,130 @@ input[type=color] { width: 54px; height: 34px; padding: 2px; border: 1px solid v
 .linha-campos > label.campo > .rot { align-self: end; }
 .linha-campos > label.campo > small { align-self: start; }
 .linha-campos > .span-todos { grid-column: 1 / -1; }
+
+/* ================= telas que cabem na janela (sem rolar a página) ================= */
+.tela { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tela > * { flex: none; }
+.tela > .cresce, .tela > .lista-flex { flex: 1; min-height: 0; }
+.lista-flex { display: flex; flex-direction: column; min-height: 0; }
+.lista-flex > .tabela-wrap { flex: 1; min-height: 0; max-height: none; }
+.lista-flex > .rodape-lista { flex: none; margin-top: 6px; }
+.filtros { margin-bottom: 10px; }
+.livro { margin-bottom: 12px; } .livro > div { padding: 10px 16px; } .livro .val { font-size: 19px; }
+.tela > .livro { flex: none; }
+
+/* transições simples */
+@keyframes entra-tela { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.anima { animation: entra-tela .22s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .anima { animation: none; } }
+
+/* ---------- entrada: uma tela por vez ---------- */
+#telaLogin, #telaConexao { position: relative; }
+.btn-config-login { position: absolute; right: 18px; bottom: 14px; display: inline-flex; align-items: center; gap: 7px; }
+.cartao-entrada { max-height: calc(100vh - 110px); overflow: auto; }
+.passos-entrada { display: flex; gap: 6px; justify-content: center; margin-bottom: 2px; }
+.passos-entrada i { width: 26px; height: 4px; border-radius: 2px; background: var(--borda); }
+.passos-entrada i.on { background: var(--prim); }
+.acoes-entrada { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.check-login { display: flex; align-items: center; gap: 8px; color: var(--tinta); }
+.check-login input { width: auto; }
+
+/* ---------- painel inicial compacto ---------- */
+.atalhos { margin-bottom: 12px; gap: 10px; }
+.atalho { padding: 10px 14px; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
+.atalho svg { grid-row: span 2; margin: 0; }
+.atalho b { font-size: 14px; } .atalho span { font-size: 12px; }
+.faixa-passos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; }
+.faixa-passos .tit { font-weight: 650; margin-right: 4px; }
+.faixa-passos .p { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 16px; border: 1px solid var(--borda); background: var(--sup-2); cursor: pointer; font-size: 12.5px; }
+.faixa-passos .p.feito { background: var(--verde-bg); border-color: transparent; color: var(--verde); }
+.faixa-passos .p .passo { width: 20px; height: 20px; font-size: 11px; }
+.grade-painel { flex: 1; min-height: 0; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+.grade-painel .coluna { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; height: 100%; }
+.bloco { display: flex; flex-direction: column; min-height: 0; }
+.bloco > header { flex: none; padding: 9px 14px; }
+.bloco > :not(header) { min-height: 0; }
+.bloco .rolagem, .bloco > .item-lista:not(header ~ *) { }
+.grade-painel .bloco > div:not(.barras) { overflow: auto; }
+.barras { height: auto; flex: 1; min-height: 80px; padding-top: 8px; }
+
+/* ---------- dashboard compacto ---------- */
+.dash { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.kpis.seis { grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 0; flex: none; }
+.kpis.seis .kpi { padding: 9px 12px; } .kpis.seis .kpi .val { font-size: 17px; } .kpis.seis .kpi .det { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-corpo { flex: 1; min-height: 0; display: grid; gap: 10px; grid-template-columns: 1.5fr 1fr 1fr; }
+.dash-corpo.dois { grid-template-columns: 1.4fr 1fr; }
+.dash-corpo .bloco { min-height: 0; }
+.dash-corpo .bloco > :not(header) { overflow: auto; }
+.dash-corpo .grafico { flex: 1; display: flex; flex-direction: column; padding: 6px 12px 10px; }
+.dash-corpo .grafico .eixo { flex: 1; height: auto; min-height: 60px; }
+.dash-corpo .hbarras { padding: 6px 12px 10px; gap: 8px; }
+.dash-topo { flex: none; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.dash-topo .campo { min-width: 130px; }
+.faixas { grid-template-columns: repeat(4, 1fr); } .faixas > div { padding: 6px 10px; }
+.empilha { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; min-height: 0; }
+
+/* ---------- venda ---------- */
+.venda-tela { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 12px; }
+.venda-esq { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-height: 0; }
+.venda-topo { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
+.venda-dir { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-height: 0; }
+.venda-tela .painel.sec { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.venda-tela .painel.sec > h2 { font-size: 14px; font-weight: 650; flex: none; }
+.venda-tela .rolar { overflow: auto; min-height: 0; flex: 1; }
+.venda-tela .painel.sec textarea { min-height: 54px; }
+.cart-add { display: grid; gap: 6px; flex: none; }
+.cart-add .linha1 { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.cart-add .linha2 { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 6px; align-items: end; }
+.cart-lista { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--borda); border-radius: var(--raio); }
+.cart-lista table th { position: sticky; top: 0; background: var(--sup-2); }
+.cart-lista td { padding: 5px 8px; } .cart-lista input { padding: 4px 6px; height: 28px; }
+.cart-vazio { padding: 28px 12px; text-align: center; color: var(--suave); }
+.cart-tit { display: flex; justify-content: space-between; align-items: baseline; flex: none; }
+.pag-linha { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--sup-2); }
+.pag-linha .topo { display: grid; grid-template-columns: 1fr 110px auto; gap: 6px; align-items: end; }
+.pag-linha .topo.unico { grid-template-columns: 1fr; }
+.pag-linha .extra { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.resumo-fixo { padding: 12px 14px; display: grid; gap: 6px; }
+.resumo-fixo .linha { display: flex; justify-content: space-between; color: var(--suave); font-size: 13px; }
+.resumo-fixo .linha b { color: var(--tinta); font-weight: 600; }
+.resumo-fixo .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--borda); padding-top: 6px; }
+.resumo-fixo .total b { font-size: 24px; letter-spacing: -.01em; }
+.desc-linha { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+.barra-impressao { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.barra-impressao select { height: 34px; }
+.ok-box.grande { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* ---------- abas dentro das telas ---------- */
+.sub-abas { flex: none; margin-bottom: 10px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.painel-rolagem { flex: 1; min-height: 0; overflow: auto; }
+.secoes { max-width: none; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.secoes .secao.larga { grid-column: 1 / -1; }
+.cfg-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.rel-grade { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr; gap: 14px; }
+.rel-grade > div { min-height: 0; display: flex; flex-direction: column; }
+.rel-grade > .painel { overflow: auto; }
+.rel-res { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rel-res .tabela-wrap { flex: 1; max-height: none; min-height: 0; }
+.balanco-tela td input { height: 28px; padding: 3px 6px; }
+.tela-cheia > .cartao-entrada, .tela-cheia > form.cartao-entrada { animation: entra-tela .24s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .tela-cheia > .cartao-entrada { animation: none; } }
+
+.rolagem { overflow: auto; flex: 1; min-height: 0; }
+.tela > .grade-painel { flex: 1; }
+.cabec-compacto { margin-bottom: 8px; }
+.kpis.oito { grid-template-columns: repeat(8, 1fr); gap: 8px; margin: 0; flex: none; }
+.kpis.oito .kpi { padding: 8px 10px; } .kpis.oito .kpi .val { font-size: 15.5px; } .kpis.oito .kpi .det { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-topo .abas button { padding: 5px 11px; }
+.graf-raiz { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden !important; }
+.graf-raiz .grafico { flex: 1; display: flex; flex-direction: column; }
+.filtros .btn { align-self: flex-end; margin-bottom: 0; }
+.atalho > span:first-child { grid-row: span 2; display: grid; place-items: center; }
+.atalho b, .atalho > span:last-child { grid-column: 2; text-align: left; justify-self: start; }
+.dash-topo { gap: 8px; } .dash-topo .campo { min-width: 0; } .dash-topo input[type=date] { width: 138px; }
+.dash-topo .abas button { padding: 5px 9px; }
+.tela-cheia { padding: 12px; }
+.cartao-entrada { padding: 20px 24px; gap: 10px; max-height: calc(100vh - 70px); }
+.cartao-entrada .escolha { padding: 7px 11px; }
+.cartao-entrada .linha-campos > label.campo { padding-bottom: 4px; }
+.cartao-entrada .marca { margin-bottom: 0; }

@@ -208,6 +208,14 @@ const SCHEMA = [
     custo_unit DECIMAL(14,4) NOT NULL DEFAULT 0,
     INDEX idx_venda (venda_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS venda_pagamentos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    venda_id INT NOT NULL,
+    forma VARCHAR(20) NOT NULL,
+    valor DECIMAL(14,2) NOT NULL,
+    detalhe VARCHAR(200) NULL,
+    INDEX idx_venda (venda_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS producoes (
     id INT AUTO_INCREMENT PRIMARY KEY,
     produto_id INT NOT NULL,
@@ -238,7 +246,7 @@ const SCHEMA = [
   )`
 ];
 const TABELAS = ['usuarios', 'configuracoes', 'parceiros', 'produtos', 'receitas', 'movimentacoes', 'compras', 'compra_itens',
-  'vendas', 'venda_itens', 'producoes', 'lancamentos'];
+  'vendas', 'venda_itens', 'venda_pagamentos', 'producoes', 'lancamentos'];
 
 // colunas acrescentadas depois: bancos criados por versões anteriores recebem aqui
 const COLUNAS_NOVAS = [
@@ -461,8 +469,25 @@ async function restaurarBackup(arquivo) {
   await conectar();
 }
 
+// Exporta cada tabela em um arquivo .DBF (dBase) dentro de uma pasta nova
+async function exportarDbf(pasta) {
+  const { escreverDbf } = require('./dbf');
+  const dir = path.join(pasta, `sigma_dbf_${stamp()}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const arquivos = [];
+  for (const t of TABELAS) {
+    const colunas = (atual === 'local' ? (await q(`PRAGMA table_info(${t})`)).map(c => c.name) : (await q(`SHOW COLUMNS FROM ${t}`)).map(c => c.Field)).filter(c => !(t === 'usuarios' && c === 'senha'));
+    const linhas = await q(`SELECT * FROM ${t}`);
+    const nome = `${t}.dbf`;
+    escreverDbf(path.join(dir, nome), colunas, linhas);
+    arquivos.push({ nome, registros: linhas.length });
+  }
+  return { pasta: dir, arquivos };
+}
+
 module.exports = {
+  exportarDbf,
   caminhoEnv, lerEnvArquivo, salvarEnv, cfg, conectar, desconectar, testar, status, traduzirErroDB,
   q, tx, TABELAS, pastaBackup, gerarBackup, listarBackups, restaurarBackup,
-  modoPreferido, definirModo, arquivoLocal
+  modoPreferido, definirModo, arquivoLocal, lerPref, gravarPref
 };

@@ -8,7 +8,7 @@ function criarTelaLancamentos(tipo) {
     titulo: n.titulo,
     async montar(raiz) {
       const f = { situacao: 'aberto', de: '', ate: '', busca: '' };
-      const lista = h('div', {}, carregando());
+      const lista = h('div', { class: 'lista-flex' }, carregando());
       const resumo = h('div', { class: 'livro', style: 'grid-template-columns: repeat(3, 1fr)' });
       const sit = seletor([['aberto', 'Em aberto'], ['vencido', 'Vencidos'], ['pago', n.pago + 's'], ['', 'Todos'], ['cancelado', 'Cancelados']], 'aberto', { onchange: e => { f.situacao = e.target.value; carregar(); } });
       const de = entrada('date', { onchange: e => { f.de = e.target.value; carregar(); } });
@@ -89,6 +89,7 @@ function criarTelaLancamentos(tipo) {
         resumo,
         h('div', { class: 'filtros' }, campo('Situação', sit), campo('Vencimento de', de), campo('até', ate), h('label', { class: 'campo busca' }, h('span', { class: 'rot' }, 'Buscar'), busca)),
         lista);
+      raiz.refrescar = carregar;
       await carregar();
     }
   };
@@ -101,7 +102,7 @@ Telas.fluxo = {
   async montar(raiz) {
     const f = { de: inicioMesISO(), ate: hojeISO() };
     const resumo = h('div', { class: 'livro', style: 'grid-template-columns: repeat(4, 1fr)' });
-    const lista = h('div', {}, carregando());
+    const lista = h('div', { class: 'lista-flex' }, carregando());
     const de = entrada('date', { value: f.de, onchange: e => { f.de = e.target.value; carregar(); } });
     const ate = entrada('date', { value: f.ate, onchange: e => { f.ate = e.target.value; carregar(); } });
     let ultimo = null;
@@ -135,6 +136,7 @@ Telas.fluxo = {
       cabecalho('Caixa', 'O dinheiro que realmente entrou e saiu, dia a dia.',
         h('button', { class: 'btn sec', onclick: () => exp('csv') }, 'Exportar CSV'), h('button', { class: 'btn sec', onclick: () => exp('pdf') }, 'Exportar PDF')),
       resumo, h('div', { class: 'filtros' }, campo('De', de), campo('Até', ate)), lista);
+    raiz.refrescar = carregar;
     await carregar();
   }
 };

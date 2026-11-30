@@ -1,12 +1,19 @@
 // Escolha de um único produto (campo com busca por código ou nome)
 let _uidSel = 0;
 function seletorProduto(produtos, inicial) {
-  const mapa = new Map(produtos.map(p => [rotuloProduto(p), p]));
+  let mapa = new Map(produtos.map(p => [rotuloProduto(p), p]));
   const id = 'dlsel' + (++_uidSel);
   const input = entrada('text', { list: id, placeholder: 'Digite o código ou nome do produto', autocomplete: 'off', required: true });
   if (inicial) input.value = rotuloProduto(inicial);
-  const el = h('div', {}, h('datalist', { id }, produtos.map(p => h('option', { value: rotuloProduto(p) }))), input);
-  return { el, input, produto: () => mapa.get(input.value) || null };
+  const dl = h('datalist', { id }, produtos.map(p => h('option', { value: rotuloProduto(p) })));
+  const el = h('div', {}, dl, input);
+  const achar = () => {
+    const t = input.value.trim().toLowerCase();
+    return mapa.get(input.value) || [...mapa.values()].find(p => String(p.codigo).toLowerCase() === t) || null;
+  };
+  return { el, input, produto: achar,
+    // troca a lista de produtos (quando voltamos para a tela depois de cadastrar algo)
+    atualizar(novos) { mapa = new Map(novos.map(p => [rotuloProduto(p), p])); dl.replaceChildren(...novos.map(p => h('option', { value: rotuloProduto(p) }))); } };
 }
 
 const MODOS_AJUSTE = [
@@ -18,7 +25,7 @@ Telas.movimentos = {
   titulo: 'Histórico do estoque',
   async montar(raiz, params) {
     const f = { de: hojeISO(-30), ate: hojeISO(), busca: '', tipo: '', origem: '', produto: params.produto || null };
-    const lista = h('div', {}, carregando());
+    const lista = h('div', { class: 'lista-flex' }, carregando());
     const filtroProduto = h('div', {});
 
     const de = entrada('date', { value: f.de, onchange: e => { f.de = e.target.value; carregar(); } });
@@ -94,6 +101,7 @@ Telas.movimentos = {
         h('button', { class: 'btn', onclick: () => rodar(null, ajuste) }, 'Corrigir estoque')),
       h('div', { class: 'filtros' }, campo('De', de), campo('Até', ate), campo('Movimento', tipo), campo('Origem', origem), h('label', { class: 'campo busca' }, h('span', { class: 'rot' }, 'Buscar'), busca), filtroProduto),
       lista);
+    raiz.refrescar = carregar;
     await carregar();
   }
 };

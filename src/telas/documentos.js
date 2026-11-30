@@ -9,7 +9,7 @@ function criarTelaDocumento(tipo) {
     titulo: nomes.titulo,
     async montar(raiz, params, opcoes = {}) {
       const f = { de: inicioMesISO(), ate: hojeISO(), status: '', busca: '' };
-      const lista = h('div', {}, carregando());
+      const lista = h('div', { class: 'lista-flex' }, carregando());
       const de = entrada('date', { value: f.de, onchange: e => { f.de = e.target.value; carregar(); } });
       const ate = entrada('date', { value: f.ate, onchange: e => { f.ate = e.target.value; carregar(); } });
       const st = seletor([['', 'Todas'], ['ativa', 'Ativas'], ['cancelada', 'Canceladas']], '', { onchange: e => { f.status = e.target.value; carregar(); } });
@@ -70,47 +70,47 @@ function criarTelaDocumento(tipo) {
           h('div', { class: 'totais' },
             venda && (Number(d.desconto) || Number(d.acrescimo)) ? h('span', { class: 'suave' }, `Subtotal ${moeda(d.subtotal)}${Number(d.desconto) ? ` · Desconto ${moeda(d.desconto)}` : ''}${Number(d.acrescimo) ? ` · Acréscimo ${moeda(d.acrescimo)}` : ''}`) : null,
             h('span', { class: 'grande' }, moeda(d.total))),
+          venda && d.pagamentos && d.pagamentos.length ? tabela({ colunas: [{ t: 'Forma de pagamento', f: p => ROTULO_FORMA[p.forma] || p.forma }, { t: 'Detalhe', f: p => h('span', { class: 'suave' }, p.detalhe || '') }, { t: 'Valor', dir: true, f: p => moeda(p.valor) }], linhas: d.pagamentos }) : null,
           venda ? detalhesExtrasVenda(d) : null,
           d.obs ? h('p', { class: 'suave' }, `Obs.: ${d.obs}`) : null);
-        const dlg = modal({ titulo: `${nomes.titulo.slice(0, -1)} #${d.id}`, largo: true, salvar: null, cancelar: 'Fechar', corpo, extra: h('span', {}, cancelar, ' ', pdf) });
+        const dlg = modal({ titulo: `${nomes.titulo.slice(0, -1)} #${d.id}`, largo: true, salvar: null, cancelar: 'Fechar', corpo, extra: venda ? h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, cancelar, barraImpressao(d.id)) : h('span', {}, cancelar, ' ', pdf) });
         dlgFechar = () => document.querySelector('dialog.modal')?.close();
         await dlg;
       }
 
+      // nova compra (entrada de mercadoria): marque se já foi paga
       async function nova() {
-        const [prods, parceiros] = await Promise.all([chamar('produtos:listar', { apenasAtivos: true }), chamar('parceiros:listar', { tipo: venda ? 'cliente' : 'fornecedor', apenasAtivos: true })]);
-        const ordenados = ordenarProdutos(prods);
-        const parc = seletor([['', nomes.semParceiro], ...parceiros.map(p => [p.id, p.nome])], '');
-        const forma = seletor(Object.entries(ROTULO_FORMA), venda ? 'pix' : 'dinheiro');
+        const [prods, parceiros] = await Promise.all([chamar('produtos:listar', { apenasAtivos: true }), chamar('parceiros:listar', { tipo: 'fornecedor', apenasAtivos: true })]);
+        const forn = seletor([['', nomes.semParceiro], ...parceiros.map(p => [p.id, p.nome])], '');
+        const pago = entrada('checkbox'); pago.checked = true;
+        const forma = seletor(FORMAS_AGORA.map(f => [f, ROTULO_FORMA[f]]), 'pix');
+        const futura = seletor(FORMAS_AGORA.map(f => [f, ROTULO_FORMA[f]]), 'boleto');
         const parcelas = entrada('number', { min: '1', max: '24', step: '1', value: 1 });
         const venc = entrada('date', { value: hojeISO(30) });
-        const desconto = entrada('number', { min: '0', step: 'any', value: 0 });
         const obs = entrada('text', { maxlength: 250 });
-        const subtotalEl = h('span', { class: 'suave' }), totalEl = h('span', { class: 'grande' });
-        const campoPrazo = h('div', { class: 'linha-campos dois' }, campo('Parcelas (30 em 30 dias)', parcelas), campo('Vencimento da 1ª parcela', venc));
-        const totais = () => {
-          const sub = ed.total(), desc = Math.min(numero(desconto.value), sub);
-          subtotalEl.textContent = venda ? `Subtotal ${moeda(sub)}` : '';
-          totalEl.textContent = moeda(venda ? sub - desc : sub);
-        };
+        const totalEl = h('span', { class: 'grande' });
+        const blocoPago = h('div', {}, campo('Forma de pagamento', forma));
+        const blocoPrazo = h('div', { class: 'linha-campos' }, campo('Será pago depois em', futura), campo('Parcelas', parcelas, 'De 30 em 30 dias'), campo('Vencimento da 1ª parcela', venc));
         let ed = null;
-        ed = editorItens({ produtos: ordenados, modo: venda ? 'venda' : 'compra', aoMudar: () => ed && totais() });
-        const prazo = () => { campoPrazo.hidden = forma.value !== 'prazo'; };
-        forma.addEventListener('change', prazo); desconto.addEventListener('input', totais);
-        prazo(); totais();
+        const mostrar = () => { blocoPago.hidden = !pago.checked; blocoPrazo.hidden = pago.checked; };
+        pago.addEventListener('change', mostrar); mostrar();
+        ed = editorItens({ produtos: ordenarProdutos(prods), modo: 'compra', aoMudar: () => { if (ed) totalEl.textContent = moeda(ed.total()); } });
+        totalEl.textContent = moeda(0);
         const ok = await modal({
           titulo: nomes.novo, largo: true, salvar: nomes.registrar,
           corpo: h('div', { class: 'modal-corpo', style: 'padding:0' },
-            h('div', { class: 'linha-campos dois' }, campo(nomes.rotParceiro, parc), campo('Forma de pagamento', forma)),
-            campoPrazo, ed.el,
-            h('div', { class: 'linha-campos dois' }, campo('Observação', obs), venda ? campo('Desconto (R$)', desconto) : h('div')),
-            h('div', { class: 'totais' }, subtotalEl, totalEl)),
+            campo(nomes.rotParceiro, forn), ed.el,
+            h('div', { class: 'painel', style: 'padding:10px 12px;display:grid;gap:8px' },
+              h('label', { class: 'marcar' }, pago, h('b', {}, 'Já foi pago')), blocoPago, blocoPrazo),
+            campo('Observação', obs),
+            h('div', { class: 'totais' }, totalEl)),
           aoSalvar: async () => {
             const itens = ed.obter();
             if (!itens.length) throw new Error('Adicione pelo menos um item.');
-            const r = await chamar(`${nomes.canal}:salvar`, { [venda ? 'cliente_id' : 'fornecedor_id']: parc.value || null, forma: forma.value, parcelas: numero(parcelas.value), vencimento: venc.value,
-              desconto: numero(desconto.value), obs: obs.value, itens });
-            toast(`${nomes.titulo.slice(0, -1)} #${r.id} registrada — ${moeda(r.total)}.`, 'ok');
+            const base = { fornecedor_id: forn.value || null, obs: obs.value, itens };
+            const r = await chamar('compras:salvar', pago.checked ? { ...base, forma: forma.value }
+              : { ...base, forma: 'prazo', forma_futura: futura.value, parcelas: numero(parcelas.value), vencimento: venc.value });
+            toast(`Compra #${r.id} registrada — ${moeda(r.total)}${pago.checked ? ' (paga)' : ' (a pagar)'}.`, 'ok');
           }
         });
         if (ok) carregar();
@@ -120,6 +120,7 @@ function criarTelaDocumento(tipo) {
         cabecalho(nomes.titulo, nomes.sub, h('button', { class: 'btn', onclick: () => (opcoes.aoNovo ? opcoes.aoNovo() : rodar(null, nova)) }, '+ ' + nomes.novo)),
         h('div', { class: 'filtros' }, campo('De', de), campo('Até', ate), campo('Situação', st), h('label', { class: 'campo busca' }, h('span', { class: 'rot' }, 'Buscar'), busca)),
         lista);
+      raiz.refrescar = carregar;
       await carregar();
       if (params.novo && !opcoes.aoNovo) nova().catch(falha);
     }
@@ -132,6 +133,6 @@ Telas.compras = criarTelaDocumento('compra');
 function detalhesExtrasVenda(d) {
   let ex = {};
   try { ex = JSON.parse(d.extras || '{}') || {}; } catch (_) {}
-  const linhas = ramoAtual().venda.filter(c => ex[c.k]).map(c => h('div', {}, h('span', { class: 'suave' }, c.t + ': '), h('b', {}, c.tipo === 'date' ? dataBR(ex[c.k]) : ex[c.k])));
-  return linhas.length ? h('div', { class: 'painel', style: 'padding:12px 14px;display:grid;gap:4px' }, linhas) : null;
+  if (!ex.entrega) return null;
+  return h('div', { class: 'painel', style: 'padding:10px 14px' }, h('span', { class: 'suave' }, 'Data de entrega: '), h('b', {}, dataBR(ex.entrega)));
 }

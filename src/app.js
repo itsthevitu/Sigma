@@ -1,8 +1,8 @@
 /* Inicialização: tema, barra de título, onde guardar os dados, login, menu e navegação */
 const MENU = [
   { itens: [['painel', 'Início', 'painel'], ['dashboard', 'Dashboard', 'dashboard']] },
-  { grupo: 'Dia a dia', itens: [['vendas', 'Vendas', 'venda'], ['compras', 'Compras', 'entrada'], ['producao', 'Produzir', 'fabrica', false, true]] },
-  { grupo: 'Estoque', itens: [['produtos', 'Produtos e estoque', 'caixa'], ['movimentos', 'Histórico do estoque', 'setas']] },
+  { grupo: 'Dia a dia', itens: [['vendas', 'Vendas', 'venda'], ['compras', 'Compras', 'entrada']] },
+  { grupo: 'Estoque', itens: [['produtos', 'Produtos e estoque', 'caixa'], ['producao', 'Produzir', 'fabrica', false, true], ['movimentos', 'Histórico do estoque', 'setas']] },
   { grupo: 'Cadastros', itens: [['clientes', 'Clientes', 'pessoas'], ['fornecedores', 'Fornecedores', 'pessoas']] },
   { grupo: 'Financeiro', itens: [['receber', 'Contas a receber', 'receber'], ['pagar', 'Contas a pagar', 'pagar'], ['fluxo', 'Caixa', 'fluxo']] },
   { itens: [['relatorios', 'Relatórios', 'relatorio']] },
@@ -57,31 +57,31 @@ function iniciarAtualizacao() {
   });
 }
 
-// ---------------------------------------------------------------- telas de entrada
+// ---------------------------------------------------------------- telas de entrada (uma tela por vez)
 function mostrar(qual) {
+  const alvo = { conexao: $('#telaConexao'), login: $('#telaLogin'), app: $('#app') };
   $('#telaConexao').hidden = qual !== 'conexao';
   $('#telaLogin').hidden = qual !== 'login';
   $('#app').hidden = qual !== 'app';
   $('#tbUsuario').textContent = '';
   $('#tbTela').textContent = '';
+  if (alvo[qual]) animar(alvo[qual].firstElementChild || alvo[qual]);
 }
 
 const marca = sub => h('div', { class: 'marca' }, h('img', { src: '../assets/logo.png', alt: '' }), h('div', {}, h('h1', {}, 'Sigma'), h('p', { class: 'suave' }, sub)));
+const passos = (n, total) => h('div', { class: 'passos-entrada' }, Array.from({ length: total }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
 
 // Onde os dados ficam: neste computador (arquivo) ou em um banco de dados MySQL
-function seletorArmazenamento(modo) {
+function seletorArmazenamento(modo, aoTrocar) {
   const opcoes = [['local', 'Neste computador', 'Mais simples. Não precisa instalar nada.'], ['mysql', 'Banco de dados', 'MySQL. Para usar em mais de um computador.']];
   return h('div', {}, h('div', { class: 'rotulo-bloco' }, 'Onde guardar os dados?'),
     h('div', { class: 'escolhas duas' }, opcoes.map(([id, t, d]) => h('button', { type: 'button', class: 'escolha' + (id === modo ? ' ativa' : ''), onclick: async () => {
       if (id === modo) return;
-      try {
-        const st = await chamar('armazenamento:definir', { modo: id });
-        if (!st.conectado) return telaConexao(st.erro);
-        await aposConexao();
-      } catch (e) { falha(e); }
+      try { aoTrocar(id, await chamar('armazenamento:definir', { modo: id })); } catch (e) { falha(e); }
     } }, h('b', {}, t), h('span', {}, d)))));
 }
 
+// falha ao conectar no início: mostra o formulário do MySQL ou volta para guardar neste computador
 async function telaConexao(motivo) {
   mostrar('conexao');
   const cfg = await chamar('db:config-ler');
@@ -94,10 +94,112 @@ async function telaConexao(motivo) {
     } }, 'Prefiro guardar neste computador')));
 }
 
-async function aposConexao() {
-  const sit = await chamar('auth:situacao');
+// Configuração aberta a partir do login: só o armazenamento
+async function telaConfigEntrada(mensagem) {
+  mostrar('conexao');
   const st = await chamar('armazenamento:estado');
-  telaLogin(sit.semUsuarios, st.modo);
+  const cartao = h('div', { class: 'cartao-entrada largo' }, marca('Configuração'),
+    seletorArmazenamento(st.modo, (id, novo) => { if (!novo.conectado && id === 'mysql') return telaConexao(novo.erro); telaConfigEntrada(id === 'local' ? 'Os dados agora ficam neste computador.' : 'Conectado ao banco de dados.'); }),
+    mensagem ? h('div', { class: 'ok-box' }, mensagem) : null,
+    st.modo === 'local' ? h('p', { class: 'suave' }, `Arquivo dos dados: ${st.arquivo || ''}`) : null);
+  if (st.modo === 'mysql') cartao.append(formularioConexao(await chamar('db:config-ler'), async () => telaConfigEntrada('Conexão salva e funcionando.')));
+  cartao.append(h('div', { class: 'acoes-entrada' }, h('button', { type: 'button', class: 'btn sec', onclick: () => aposConexao().catch(e => telaConexao(e.message)) }, '← Voltar ao login')));
+  $('#telaConexao').replaceChildren(cartao);
+}
+
+async function aposConexao() { telaLogin(); }
+
+// ---- tela 1: login
+async function telaLogin() {
+  mostrar('login');
+  const erro = h('p', { class: 'msg-erro', role: 'alert' });
+  const salvo = await window.sigma.login.ler().catch(() => null);
+  const u = entrada('text', { required: true, value: salvo ? salvo.usuario : '', autocomplete: 'username' });
+  const s = entrada('password', { required: true, value: salvo ? salvo.senha : '', autocomplete: 'current-password' });
+  const lembrar = entrada('checkbox'); lembrar.checked = !!salvo;
+  const btn = h('button', { type: 'submit', class: 'btn cheio' }, 'Entrar');
+  const raiz = $('#telaLogin');
+  raiz.replaceChildren(
+    h('form', { class: 'cartao-entrada', onsubmit: async e => {
+      e.preventDefault(); erro.textContent = ''; btn.disabled = true;
+      try {
+        Estado.usuario = await chamar('auth:login', { usuario: u.value, senha: s.value });
+        if (lembrar.checked) await window.sigma.login.salvar(u.value.toLowerCase(), s.value); else await window.sigma.login.limpar();
+        await carregarConfig();
+        iniciarApp();
+      } catch (err) { erro.textContent = err.message; btn.disabled = false; }
+    } },
+      marca('Entre para continuar'), campo('Usuário', u), campo('Senha', s),
+      h('label', { class: 'check-login' }, lembrar, 'Salvar login neste computador'),
+      btn, erro,
+      h('button', { type: 'button', class: 'btn sec cheio', onclick: () => telaCadastro() }, 'Primeiro acesso — cadastrar')),
+    h('button', { type: 'button', class: 'btn sec btn-config-login', onclick: () => rodar(null, () => telaConfigEntrada()) }, icone('config'), 'Configuração'));
+  (salvo && salvo.usuario ? s : u).focus();
+}
+
+// ---- tela 2: cadastro (nome, empresa, ramo)
+let cadastroEmAndamento = { nome: '', empresa: '', ramo: 'personalizados', produz: true, usuario: '', senha: '' };
+function telaCadastro() {
+  mostrar('login');
+  const dados = cadastroEmAndamento;
+  const erro = h('p', { class: 'msg-erro', role: 'alert' });
+  const n = entrada('text', { required: true, maxlength: 120, value: dados.nome, placeholder: 'Seu nome' });
+  const emp = entrada('text', { required: true, maxlength: 120, value: dados.empresa, placeholder: 'Nome da empresa' });
+  const u = entrada('text', { required: true, maxlength: 60, value: dados.usuario, autocomplete: 'off', placeholder: 'ex.: maria' });
+  const s = entrada('password', { required: true, minlength: 6, value: dados.senha });
+  const s2 = entrada('password', { required: true, minlength: 6, value: dados.senha });
+  const produz = entrada('checkbox'); produz.checked = dados.produz;
+  const ramo = escolhaRamo(id => { dados.ramo = id; produz.checked = RAMOS[id].producao; }, dados.ramo);
+  $('#telaLogin').replaceChildren(h('form', { class: 'cartao-entrada largo', autocomplete: 'off', onsubmit: e => {
+    e.preventDefault();
+    if (s.value !== s2.value) { erro.textContent = 'As senhas não conferem.'; return; }
+    Object.assign(dados, { nome: n.value, empresa: emp.value, usuario: u.value, senha: s.value, produz: produz.checked, ramo: ramo.valor() });
+    telaArmazenamento();
+  } },
+    passos(1, 2), marca('Primeiro acesso'),
+    h('div', { class: 'linha-campos dois' }, campo('Seu nome', n), campo('Nome da empresa', emp)),
+    h('div', { class: 'linha-campos' }, campo('Usuário de login', u), campo('Senha', s, 'Mínimo de 6 caracteres'), campo('Repita a senha', s2)),
+    ramo.el,
+    h('label', { class: 'marcar' }, produz, 'Eu mesmo(a) produzo o que vendo (usar matéria-prima e receitas)'),
+    erro,
+    h('div', { class: 'acoes-entrada' }, h('button', { type: 'button', class: 'btn sec', onclick: () => { Object.assign(dados, { nome: n.value, empresa: emp.value, usuario: u.value }); telaLogin(); } }, '← Voltar'), h('button', { type: 'submit', class: 'btn' }, 'Cadastrar →'))));
+  n.focus();
+}
+
+// ---- tela 3: onde guardar os dados
+async function telaArmazenamento() {
+  mostrar('login');
+  const d = cadastroEmAndamento;
+  let st = await chamar('armazenamento:estado');
+  const erro = h('p', { class: 'msg-erro', role: 'alert' });
+  const area = h('div', {});
+  const btn = h('button', { type: 'button', class: 'btn' }, 'Finalizar cadastro');
+  const finalizar = async () => {
+    erro.textContent = ''; btn.disabled = true;
+    try {
+      Estado.usuario = await chamar('auth:primeiro-acesso', { usuario: d.usuario, nome: d.nome, senha: d.senha, ramo: d.ramo, usa_producao: d.produz, empresa: d.empresa });
+      cadastroEmAndamento = { nome: '', empresa: '', ramo: 'personalizados', produz: true, usuario: '', senha: '' };
+      await carregarConfig();
+      iniciarApp();
+    } catch (e) { erro.textContent = e.message; btn.disabled = false; }
+  };
+  btn.addEventListener('click', finalizar);
+  const pintar = async () => {
+    st = await chamar('armazenamento:estado');
+    area.replaceChildren(
+      seletorArmazenamento(st.modo, (id, novo) => { if (id === 'mysql' && !novo.conectado) { pintarMysql(novo.erro); } else pintar(); }),
+      st.modo === 'local' ? h('p', { class: 'suave' }, 'Os dados ficam em um arquivo no seu computador. Você pode mudar isso depois em Configuração.') : null);
+    if (st.modo === 'mysql' && !st.conectado) await pintarMysql(st.erro);
+  };
+  const pintarMysql = async motivo => {
+    const cfg = await chamar('db:config-ler');
+    area.replaceChildren(seletorArmazenamento('mysql', (id) => { if (id === 'local') pintar(); }), motivo ? h('div', { class: 'erro-box' }, motivo) : null,
+      formularioConexao(cfg, async () => pintar()));
+  };
+  $('#telaLogin').replaceChildren(h('div', { class: 'cartao-entrada largo' },
+    passos(2, 2), marca('Onde você quer guardar os dados?'), area, erro,
+    h('div', { class: 'acoes-entrada' }, h('button', { type: 'button', class: 'btn sec', onclick: () => telaCadastro() }, '← Voltar'), btn)));
+  await pintar();
 }
 
 function escolhaRamo(aoMudar, inicial = 'personalizados') {
@@ -107,56 +209,6 @@ function escolhaRamo(aoMudar, inicial = 'personalizados') {
     onclick: () => { atual = id; pintar(); aoMudar(id); } }, h('b', {}, r.nome), h('span', {}, r.desc))));
   pintar();
   return { el: h('div', {}, h('div', { class: 'rotulo-bloco' }, 'Qual é o ramo do seu negócio?'), wrap), valor: () => atual };
-}
-
-function telaLogin(primeiroAcesso, modo) {
-  mostrar('login');
-  const erro = h('p', { class: 'msg-erro', role: 'alert' });
-  let lembrado = '';
-  try { lembrado = localStorage.getItem('sigma_usuario') || ''; } catch (_) {}
-  const raiz = $('#telaLogin');
-
-  const entrar = async (canal, dados, btn) => {
-    erro.textContent = '';
-    btn.disabled = true;
-    try {
-      Estado.usuario = await chamar(canal, dados);
-      if (!primeiroAcesso) { try { localStorage.setItem('sigma_usuario', dados.usuario.toLowerCase()); } catch (_) {} }
-      await carregarConfig();
-      iniciarApp();
-    } catch (e) { erro.textContent = e.message; btn.disabled = false; }
-  };
-
-  if (primeiroAcesso) {
-    const u = entrada('text', { required: true, maxlength: 60, autocomplete: 'off', placeholder: 'ex.: maria' });
-    const n = entrada('text', { required: true, maxlength: 120, placeholder: 'Seu nome' });
-    const s = entrada('password', { required: true, minlength: 6 });
-    const s2 = entrada('password', { required: true, minlength: 6 });
-    const produz = entrada('checkbox'); produz.checked = RAMOS.personalizados.producao;
-    const ramo = escolhaRamo(id => { produz.checked = RAMOS[id].producao; });
-    const btn = h('button', { type: 'submit', class: 'btn cheio' }, 'Criar acesso e entrar');
-    raiz.replaceChildren(h('form', { class: 'cartao-entrada largo', autocomplete: 'off', onsubmit: e => {
-      e.preventDefault();
-      if (s.value !== s2.value) { erro.textContent = 'As senhas não conferem.'; return; }
-      entrar('auth:primeiro-acesso', { usuario: u.value, nome: n.value, senha: s.value, ramo: ramo.valor(), usa_producao: produz.checked }, btn);
-    } },
-      marca('Vamos criar o seu acesso'),
-      seletorArmazenamento(modo),
-      h('div', { class: 'linha-campos dois' }, campo('Seu nome', n), campo('Usuário de login', u)),
-      h('div', { class: 'linha-campos dois' }, campo('Senha', s, 'Mínimo de 6 caracteres'), campo('Repita a senha', s2)),
-      ramo.el,
-      h('label', { class: 'marcar' }, produz, 'Eu mesmo(a) produzo o que vendo (usar matéria-prima e receitas)'),
-      btn, erro));
-    n.focus();
-    return;
-  }
-
-  const u = entrada('text', { required: true, value: lembrado, autocomplete: 'username' });
-  const s = entrada('password', { required: true, autocomplete: 'current-password' });
-  const btn = h('button', { type: 'submit', class: 'btn cheio' }, 'Entrar');
-  raiz.replaceChildren(h('form', { class: 'cartao-entrada', onsubmit: e => { e.preventDefault(); entrar('auth:login', { usuario: u.value, senha: s.value }, btn); } },
-    marca('Entre para continuar'), seletorArmazenamento(modo), campo('Usuário', u), campo('Senha', s), btn, erro));
-  (lembrado ? s : u).focus();
 }
 
 // ---------------------------------------------------------------- aplicativo
@@ -178,6 +230,7 @@ function iniciarApp() {
   mostrar('app');
   $('#tbUsuario').textContent = `${Estado.usuario.nome} · ${ehAdmin() ? 'Administrador' : 'Operador'}`;
   telaAtual = null;
+  limparCache();
   montarMenu();
   atualizarRodape();
   ir('painel');
@@ -193,6 +246,10 @@ async function atualizarRodape() {
   if (Estado.info) $('#sbVersao').textContent = `Versão ${Estado.info.versao}`;
 }
 
+// As telas ficam guardadas: ao voltar para uma aba, ela continua de onde parou
+const cacheTelas = new Map();
+function limparCache() { cacheTelas.clear(); }
+
 async function ir(nome, params) {
   const tela = Telas[nome];
   if (!tela) return;
@@ -201,23 +258,33 @@ async function ir(nome, params) {
   document.querySelectorAll('#menu button[data-tela]').forEach(b => b.classList.toggle('ativo', b.dataset.tela === nome));
   $('#tbTela').textContent = tela.titulo;
   const raiz = $('#conteudo');
+  const guardada = !params && tela.cache !== false ? cacheTelas.get(nome) : null;
+  if (guardada) {
+    raiz.replaceChildren(guardada);
+    animar(guardada);
+    try { if (guardada.refrescar) await guardada.refrescar(); } catch (e) { falha(e); }
+    return;
+  }
   raiz.replaceChildren(carregando());
-  raiz.scrollTop = 0;
   try {
-    const conteudo = h('div', {});
+    const conteudo = h('div', { class: 'tela' });
     await tela.montar(conteudo, params || {});
-    if (token === tokenNavegacao) raiz.replaceChildren(conteudo);
+    if (token !== tokenNavegacao) return;
+    raiz.replaceChildren(conteudo);
+    animar(conteudo);
+    if (tela.cache !== false) cacheTelas.set(nome, conteudo);
   } catch (e) {
     console.error(e);
     if (token === tokenNavegacao) raiz.replaceChildren(h('div', { class: 'erro-box' }, e.message || String(e)));
     if (/Sess[aã]o expirada/.test(e.message || '')) sair();
   }
 }
-const recarregar = () => ir(telaAtual);
+const recarregar = () => { cacheTelas.delete(telaAtual); return ir(telaAtual); };
 
 async function sair() {
   try { await chamar('auth:sair'); } catch (_) {}
   Estado.usuario = null;
+  limparCache();
   try { await aposConexao(); } catch (e) { telaConexao(e.message); }
 }
 

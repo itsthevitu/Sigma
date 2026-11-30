@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, net, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable, Transform } = require('stream');
@@ -219,7 +219,7 @@ function criarJanela() {
     }
   });
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { win.maximize(); win.show(); }); // sempre abre maximizado
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -265,22 +265,65 @@ ipcMain.handle('exportar:csv', async (_, nome, conteudo) => {
   return arquivo;
 });
 
-ipcMain.handle('exportar:pdf', async (_, nome, html) => {
+// Documento HTML em janela oculta: usado para gerar PDF e para imprimir (A4 ou cupom de impressora térmica)
+async function abrirHtmlOculto(html) {
+  const temp = path.join(app.getPath('temp'), `sigma-doc-${Date.now()}.html`);
+  fs.writeFileSync(temp, String(html), 'utf8');
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  await w.loadFile(temp);
+  const alturaPx = await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)');
+  const fechar = () => { try { w.destroy(); } catch (_) {} fs.rm(temp, { force: true }, () => {}); };
+  return { w, alturaPx, fechar };
+}
+
+ipcMain.handle('exportar:pdf', async (_, nome, html, opc = {}) => {
   const arquivo = await salvarComo(nome, [{ name: 'Documento PDF', extensions: ['pdf'] }]);
   if (!arquivo) return null;
-  const temp = path.join(app.getPath('temp'), `sigma-pdf-${Date.now()}.html`);
-  fs.writeFileSync(temp, String(html), 'utf8');
-  const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  const { w, alturaPx, fechar } = await abrirHtmlOculto(html);
   try {
-    await pdfWin.loadFile(temp);
-    const buffer = await pdfWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: !!(/data-paisagem/.test(html)), margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 } });
+    const cupom = Number(opc.larguraMm) > 0;
+    const buffer = await w.webContents.printToPDF({
+      printBackground: true, landscape: !cupom && /data-paisagem/.test(html),
+      pageSize: cupom ? { width: opc.larguraMm / 25.4, height: Math.max(2, alturaPx / 96 + 0.3) } : 'A4',
+      margins: cupom ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }
+    });
     fs.writeFileSync(arquivo, buffer);
     return arquivo;
-  } finally {
-    pdfWin.destroy();
-    fs.rm(temp, { force: true }, () => {});
-  }
+  } finally { fechar(); }
 });
+
+// Imprime direto (abre a janela de impressão do Windows)
+ipcMain.handle('imprimir:html', async (_, html, opc = {}) => {
+  const { w, alturaPx, fechar } = await abrirHtmlOculto(html);
+  const cupom = Number(opc.larguraMm) > 0;
+  try {
+    return await new Promise(resolve => w.webContents.print({
+      silent: false, printBackground: true, margins: { marginType: cupom ? 'none' : 'default' },
+      pageSize: cupom ? { width: Math.round(opc.larguraMm * 1000), height: Math.round((alturaPx / 96 + 0.3) * 25400) } : 'A4'
+    }, (ok, motivo) => resolve({ ok, motivo })));
+  } finally { fechar(); }
+});
+
+ipcMain.handle('dialogo:pasta', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Escolher pasta', properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
+
+// "Salvar login": usuário e senha guardados no computador, a senha criptografada pelo Windows
+ipcMain.handle('login:salvar', (_, usuario, senha) => {
+  let cifrada = null;
+  try { if (safeStorage.isEncryptionAvailable()) cifrada = safeStorage.encryptString(String(senha)).toString('base64'); } catch (_) {}
+  db.gravarPref({ login: { usuario: String(usuario), senha: cifrada } });
+  return !!cifrada;
+});
+ipcMain.handle('login:ler', () => {
+  const l = db.lerPref().login;
+  if (!l || !l.usuario) return null;
+  let senha = '';
+  try { if (l.senha) senha = safeStorage.decryptString(Buffer.from(l.senha, 'base64')); } catch (_) {}
+  return { usuario: l.usuario, senha };
+});
+ipcMain.handle('login:limpar', () => { db.gravarPref({ login: null }); return true; });
 
 ipcMain.handle('backup:escolher-arquivo', async () => {
   const pasta = db.pastaBackup();

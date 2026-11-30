@@ -69,7 +69,7 @@ async function movimentar(conn, m) {
   exigir(qtd > 0, `Quantidade inválida para "${p.nome}".`);
   const antes = Number(p.estoque), cm = Number(p.custo_medio);
   const saldo = r3(m.tipo === 'entrada' ? antes + qtd : antes - qtd);
-  exigir(saldo >= 0, `Estoque insuficiente de "${p.nome}": disponível ${fmtQ(antes)} ${p.unidade}, necessário ${fmtQ(qtd)} ${p.unidade}.`);
+  exigir(saldo >= 0 || m.permitirNegativo, `Estoque insuficiente de "${p.nome}": disponível ${fmtQ(antes)} ${p.unidade}, necessário ${fmtQ(qtd)} ${p.unidade}.`);
 
   const cu = m.custo_unit == null ? cm : Number(m.custo_unit);
   let novoCusto = cm;
@@ -85,7 +85,7 @@ async function movimentar(conn, m) {
   return { custoAntes: cm, saldo, nome: p.nome };
 }
 
-async function criarLancamentos(conn, { tipo, descricao, valor, forma, vencimento, parcelas, parceiro_id, doc_tipo, doc_id, categoria, data, entrada, forma_entrada }) {
+async function criarLancamentos(conn, { tipo, descricao, valor, forma, vencimento, parcelas, parceiro_id, doc_tipo, doc_id, categoria, data, entrada, forma_entrada, forma_futura }) {
   const pagoEm = ehData(data) ? data : hoje();
   const cat = categoria || null;
   const pago = (desc, v, f) => conn.query(
@@ -108,7 +108,7 @@ async function criarLancamentos(conn, { tipo, descricao, valor, forma, venciment
     await conn.query(
       `INSERT INTO lancamentos (tipo, descricao, categoria, valor, vencimento, forma, status, parceiro_id, doc_tipo, doc_id, usuario_id)
        VALUES (?,?,?,?,?,?, 'aberto', ?,?,?,?)`,
-      [tipo, n > 1 ? `${descricao} (${i + 1}/${n})` : descricao, cat, v, somarMeses(vencimento, i), 'prazo', parceiro_id || null, doc_tipo, doc_id, sessao?.id || null]);
+      [tipo, n > 1 ? `${descricao} (${i + 1}/${n})` : descricao, cat, v, somarMeses(vencimento, i), ['dinheiro', 'pix', 'cartao', 'boleto'].includes(forma_futura) ? forma_futura : 'prazo', parceiro_id || null, doc_tipo, doc_id, sessao?.id || null]);
   }
 }
 
@@ -133,7 +133,7 @@ async function cancelarDocumento(conn, tipo, tabela, id) {
 // ---------------------------------------------------------------- rotas
 const rotas = {};
 const PUBLICAS = new Set(['armazenamento:estado', 'armazenamento:definir', 'db:status', 'db:config-ler', 'db:config-salvar', 'db:testar', 'auth:situacao', 'auth:login', 'auth:primeiro-acesso']);
-const ADMIN = new Set(['config:salvar', 'usuarios:listar', 'usuarios:salvar', 'backup:gerar', 'backup:listar', 'backup:restaurar',
+const ADMIN = new Set(['config:salvar', 'usuarios:listar', 'usuarios:salvar', 'backup:gerar', 'backup:listar', 'backup:restaurar', 'backup:dbf',
   'compras:cancelar', 'vendas:cancelar', 'producao:cancelar', 'fin:reabrir', 'produtos:excluir', 'parceiros:excluir']);
 
 // ---- conexão com o banco
@@ -174,7 +174,7 @@ rotas['armazenamento:definir'] = async (d) => {
 
 // ---- configurações do negócio (ramo etc.)
 const RAMOS_VALIDOS = ['personalizados', 'roupas', 'perfumaria', 'mercado', 'outro'];
-const PADRAO_CONFIG = { ramo: 'personalizados', usa_producao: '1' };
+const PADRAO_CONFIG = { ramo: 'personalizados', usa_producao: '1', empresa: '', empresa_doc: '', empresa_tel: '', empresa_end: '', empresa_msg: 'Obrigado pela preferência!', modelo_impressao: 'a4' };
 async function lerConfig() {
   const c = { ...PADRAO_CONFIG };
   (await q('SELECT chave, valor FROM configuracoes')).forEach(r => { c[r.chave] = r.valor; });
@@ -185,13 +185,15 @@ async function gravarConfig(chave, valor) {
   if (ex) await q('UPDATE configuracoes SET valor = ? WHERE chave = ?', [String(valor), chave]);
   else await q('INSERT INTO configuracoes (chave, valor) VALUES (?,?)', [chave, String(valor)]);
 }
-async function salvarRamo(d) {
-  const ramo = RAMOS_VALIDOS.includes(d.ramo) ? d.ramo : 'personalizados';
-  await gravarConfig('ramo', ramo);
-  await gravarConfig('usa_producao', d.usa_producao === false || d.usa_producao === '0' || d.usa_producao === 0 ? '0' : '1');
+// grava só as chaves que vierem em d
+async function salvarConfigObj(d) {
+  if ('ramo' in d) await gravarConfig('ramo', RAMOS_VALIDOS.includes(d.ramo) ? d.ramo : 'personalizados');
+  if ('usa_producao' in d) await gravarConfig('usa_producao', d.usa_producao === false || d.usa_producao === '0' || d.usa_producao === 0 ? '0' : '1');
+  for (const k of ['empresa', 'empresa_doc', 'empresa_tel', 'empresa_end', 'empresa_msg']) if (k in d) await gravarConfig(k, txt(d[k], k === 'empresa_msg' ? 200 : 150));
+  if ('modelo_impressao' in d) await gravarConfig('modelo_impressao', ['a4', 'cupom80', 'cupom58'].includes(d.modelo_impressao) ? d.modelo_impressao : 'a4');
 }
 rotas['config:ler'] = async () => lerConfig();
-rotas['config:salvar'] = async (d) => { await salvarRamo(d); return lerConfig(); };
+rotas['config:salvar'] = async (d) => { await salvarConfigObj(d); return lerConfig(); };
 
 // ---- autenticação
 rotas['auth:situacao'] = async () => {
@@ -205,7 +207,7 @@ rotas['auth:primeiro-acesso'] = async (d) => {
   exigir(usuario && nome, 'Informe usuário e nome.');
   exigir(senha.length >= 6, 'A senha precisa ter pelo menos 6 caracteres.');
   const r = await q("INSERT INTO usuarios (usuario, nome, senha, perfil) VALUES (?,?,?, 'admin')", [usuario, nome, hashSenha(senha)]);
-  await salvarRamo(d);
+  await salvarConfigObj(d);
   sessao = { id: r.insertId, usuario, nome, perfil: 'admin' };
   return sessao;
 };
@@ -275,14 +277,40 @@ rotas['produtos:salvar'] = async (d) => {
     const [r] = await conn.query('INSERT INTO produtos (codigo, nome, tipo, unidade, custo_medio, preco_venda, estoque_minimo, extras, ativo) VALUES (?,?,?,?,?,?,?,?,?)',
       [txt(d.codigo, 40) || `tmp-${Date.now()}`, nome, tipo, unidade, custo, preco, minimo, extras, ativo]);
     let codigoFinal = txt(d.codigo, 40);
-    if (!codigoFinal) {
-      codigoFinal = (tipo === 'materia_prima' ? 'MP' : 'PA') + String(r.insertId).padStart(4, '0');
+    if (!codigoFinal) { // código automático: só números (0001, 0002…)
+      let n = r.insertId;
+      for (;;) {
+        codigoFinal = String(n).padStart(4, '0');
+        const [ex] = await conn.query('SELECT id FROM produtos WHERE codigo = ? AND id <> ?', [codigoFinal, r.insertId]);
+        if (!ex.length) break;
+        n++;
+      }
       await conn.query('UPDATE produtos SET codigo = ? WHERE id = ?', [codigoFinal, r.insertId]);
     }
     if (inicial > 0) await movimentar(conn, { produto_id: r.insertId, tipo: 'entrada', origem: 'ajuste', quantidade: inicial, custo_unit: custo, obs: 'Estoque inicial' });
     return { id: r.insertId, codigo: codigoFinal };
   });
 };
+// Balanço: define a quantidade em estoque e o custo de vários produtos de uma vez
+rotas['produtos:balanco'] = async (d) => tx(async conn => {
+  let alterados = 0;
+  for (const it of d.itens || []) {
+    const [rows] = await conn.query('SELECT id, estoque, custo_medio FROM produtos WHERE id = ? FOR UPDATE', [it.produto_id]);
+    const p = rows[0];
+    if (!p) continue;
+    const contado = r3(num(it.quantidade));
+    const custo = it.custo == null || it.custo === '' ? null : r4(num(it.custo));
+    exigir(contado >= 0 && (custo == null || custo >= 0), 'Quantidade e custo não podem ser negativos.');
+    if (custo != null && custo !== r4(p.custo_medio)) { await conn.query('UPDATE produtos SET custo_medio = ? WHERE id = ?', [custo, p.id]); alterados++; }
+    const diff = r3(contado - Number(p.estoque));
+    if (diff !== 0) {
+      await movimentar(conn, { produto_id: p.id, tipo: diff > 0 ? 'entrada' : 'saida', origem: 'inventario', quantidade: Math.abs(diff),
+        custo_unit: custo ?? Number(p.custo_medio), recalcular: false, permitirNegativo: true, obs: 'Balanço de estoque' });
+      alterados++;
+    }
+  }
+  return { alterados };
+});
 rotas['produtos:excluir'] = async (d) => {
   const [a] = await q('SELECT COUNT(*) AS n FROM movimentacoes WHERE produto_id = ?', [d.id]);
   const [b] = await q('SELECT COUNT(*) AS n FROM receitas WHERE insumo_id = ?', [d.id]);
@@ -436,7 +464,7 @@ rotas['compras:salvar'] = async (d) => {
       await movimentar(conn, { produto_id: i.produto_id, tipo: 'entrada', origem: 'compra', quantidade: i.quantidade, custo_unit: i.valor, doc_tipo: 'compra', doc_id: r.insertId });
     }
     await criarLancamentos(conn, { tipo: 'pagar', descricao: `Compra #${r.insertId}`, valor: total, forma, vencimento: d.vencimento, parcelas: d.parcelas,
-      parceiro_id: d.fornecedor_id, doc_tipo: 'compra', doc_id: r.insertId, categoria: 'Compras (estoque)' });
+      parceiro_id: d.fornecedor_id, doc_tipo: 'compra', doc_id: r.insertId, categoria: 'Compras (estoque)', forma_futura: d.forma_futura });
     return { id: r.insertId, total };
   });
 };
@@ -458,14 +486,19 @@ rotas['vendas:obter'] = async (d) => {
   const [v] = await q('SELECT v.*, c.nome AS cliente FROM vendas v LEFT JOIN parceiros c ON c.id = v.cliente_id WHERE v.id = ?', [d.id]);
   exigir(v, 'Venda não encontrada.');
   const itens = await q('SELECT i.*, p.nome, p.codigo, p.unidade FROM venda_itens i JOIN produtos p ON p.id = i.produto_id WHERE i.venda_id = ?', [d.id]);
-  return { ...v, itens };
+  const pagamentos = await q('SELECT forma, valor, detalhe FROM venda_pagamentos WHERE venda_id = ? ORDER BY id', [d.id]);
+  return { ...v, itens, pagamentos };
 };
+const brl = n => Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 rotas['vendas:salvar'] = async (d) => {
   const itens = validarItens(d.itens, 'preco_unit');
-  const forma = FORMAS.includes(d.forma) ? d.forma : 'dinheiro';
-  exigir(forma !== 'prazo' || d.cliente_id, 'Venda a prazo exige um cliente.');
   const data = ehData(d.data) ? d.data : hoje();
   exigir(data <= hoje(), 'A data da venda não pode ser no futuro.');
+  const entrega = ehData(d.entrega) ? d.entrega : null;
+  // uma ou várias formas de pagamento
+  let pags = Array.isArray(d.pagamentos) && d.pagamentos.length ? d.pagamentos
+    : [{ forma: d.forma, valor: null, parcelas: d.parcelas, vencimento: d.vencimento, entrada: d.entrada, forma_entrada: d.forma_entrada, forma_futura: d.forma_futura }];
+  pags = pags.map(p => ({ ...p, forma: FORMAS.includes(p.forma) ? p.forma : 'dinheiro', valor: p.valor == null || p.valor === '' ? null : r2(num(p.valor)) }));
   return tx(async conn => {
     await exigirProdutosAtivos(conn, itens);
     const subtotal = r2(itens.reduce((s, i) => s + i.quantidade * i.valor, 0));
@@ -474,18 +507,36 @@ rotas['vendas:salvar'] = async (d) => {
     exigir(desconto <= subtotal, 'O desconto não pode ser maior que o subtotal.');
     const total = r2(subtotal - desconto + acrescimo);
     exigir(total > 0, 'O total da venda precisa ser maior que zero.');
+    if (pags.length === 1 && pags[0].valor == null) pags[0].valor = total;
+    exigir(pags.every(p => p.valor > 0), 'Informe o valor de cada forma de pagamento.');
+    const soma = r2(pags.reduce((s, p) => s + p.valor, 0));
+    exigir(Math.abs(soma - total) < 0.005, `A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao total da venda (${brl(total)}).`);
+    exigir(!pags.some(p => p.forma === 'prazo') || d.cliente_id, 'Venda a prazo exige um cliente.');
+    const formaVenda = pags.length > 1 ? 'misto' : pags[0].forma;
     const colunas = ['cliente_id', 'subtotal', 'desconto', 'acrescimo', 'total', 'forma', 'obs', 'extras', 'usuario_id'];
-    const valores = [d.cliente_id || null, subtotal, desconto, acrescimo, total, forma, txt(d.obs) || null, extrasJson(d.extras), sessao.id];
+    const valores = [d.cliente_id || null, subtotal, desconto, acrescimo, total, formaVenda, txt(d.obs) || null, extrasJson({ ...(d.extras || {}), ...(entrega ? { entrega } : {}) }), sessao.id];
     if (data !== hoje()) { colunas.push('criado_em'); valores.push(`${data} 12:00:00`); }
     const [r] = await conn.query(`INSERT INTO vendas (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(',')})`, valores);
+    const negativos = [];
     for (const i of itens) {
-      const m = await movimentar(conn, { produto_id: i.produto_id, tipo: 'saida', origem: 'venda', quantidade: i.quantidade, doc_tipo: 'venda', doc_id: r.insertId, ...(data !== hoje() ? { data: `${data} 12:00:00` } : {}) });
+      const m = await movimentar(conn, { produto_id: i.produto_id, tipo: 'saida', origem: 'venda', quantidade: i.quantidade, doc_tipo: 'venda', doc_id: r.insertId, permitirNegativo: true,
+        ...(data !== hoje() ? { data: `${data} 12:00:00` } : {}) });
+      if (m.saldo < 0) negativos.push({ nome: m.nome, saldo: m.saldo });
       await conn.query('INSERT INTO venda_itens (venda_id, produto_id, quantidade, preco_unit, custo_unit) VALUES (?,?,?,?,?)',
         [r.insertId, i.produto_id, i.quantidade, i.valor, r4(m.custoAntes)]);
     }
-    await criarLancamentos(conn, { tipo: 'receber', descricao: `Venda #${r.insertId}`, valor: total, forma, vencimento: d.vencimento, parcelas: d.parcelas,
-      parceiro_id: d.cliente_id, doc_tipo: 'venda', doc_id: r.insertId, categoria: 'Vendas', data, entrada: d.entrada, forma_entrada: d.forma_entrada });
-    return { id: r.insertId, total };
+    for (const p of pags) {
+      let detalhe = null;
+      if (p.forma === 'prazo') {
+        const n = Math.max(1, parseInt(p.parcelas, 10) || 1);
+        detalhe = `${num(p.entrada) > 0 ? `entrada ${brl(num(p.entrada))}; ` : ''}${n}x${['dinheiro', 'pix', 'cartao', 'boleto'].includes(p.forma_futura) ? `; depois em ${p.forma_futura}` : ''}`;
+      }
+      await conn.query('INSERT INTO venda_pagamentos (venda_id, forma, valor, detalhe) VALUES (?,?,?,?)', [r.insertId, p.forma, p.valor, detalhe]);
+      await criarLancamentos(conn, { tipo: 'receber', descricao: pags.length > 1 ? `Venda #${r.insertId} (${p.forma})` : `Venda #${r.insertId}`, valor: p.valor, forma: p.forma,
+        vencimento: p.vencimento, parcelas: p.parcelas, parceiro_id: d.cliente_id, doc_tipo: 'venda', doc_id: r.insertId, categoria: 'Vendas', data,
+        entrada: p.entrada, forma_entrada: p.forma_entrada, forma_futura: p.forma_futura });
+    }
+    return { id: r.insertId, total, negativos };
   });
 };
 rotas['vendas:cancelar'] = async (d) => tx(async conn => { await cancelarDocumento(conn, 'venda', 'vendas', d.id); return true; });
@@ -663,7 +714,7 @@ rotas['painel:completo'] = async (d = {}) => {
         WHERE v.status = 'ativa' AND v.criado_em BETWEEN ? AND ?`, [ini, fim]),
     q(`SELECT SUBSTR(criado_em, 1, ${corte}) AS dia, SUM(total) AS total, COUNT(*) AS qtd FROM vendas
         WHERE status = 'ativa' AND criado_em BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`, [ini, fim]),
-    q("SELECT forma, COUNT(*) AS qtd, SUM(total) AS total FROM vendas WHERE status = 'ativa' AND criado_em BETWEEN ? AND ? GROUP BY forma ORDER BY total DESC", [ini, fim]),
+    q("SELECT p.forma, COUNT(*) AS qtd, SUM(p.valor) AS total FROM venda_pagamentos p JOIN vendas v ON v.id = p.venda_id WHERE v.status = 'ativa' AND v.criado_em BETWEEN ? AND ? GROUP BY p.forma ORDER BY total DESC", [ini, fim]),
     q(`SELECT p.id, p.nome, p.unidade, SUM(i.quantidade) AS qtd, SUM(i.quantidade * i.preco_unit) AS receita, SUM(i.quantidade * (i.preco_unit - i.custo_unit)) AS lucro
         FROM venda_itens i JOIN vendas v ON v.id = i.venda_id JOIN produtos p ON p.id = i.produto_id
         WHERE v.status = 'ativa' AND v.criado_em BETWEEN ? AND ? GROUP BY p.id, p.nome, p.unidade ORDER BY receita DESC LIMIT 8`, [ini, fim]),
@@ -734,7 +785,7 @@ rotas['rel:gerar'] = async (d) => {
         linhas: l.map(x => ({ ...x, tipo: x.tipo === 'entrada' ? 'Entrada' : 'Saída', origem: TIPOS_MOV[x.origem] || x.origem })) };
     }
     case 'vendas': {
-      const l = await q(`SELECT v.id, v.criado_em, COALESCE(c.nome,'Consumidor') AS cliente, v.forma, v.subtotal, v.desconto, v.total,
+      const l = await q(`SELECT v.id, v.criado_em, COALESCE(c.nome,'Consumidor') AS cliente, CASE v.forma WHEN 'misto' THEN 'Várias formas' ELSE v.forma END AS forma, v.subtotal, v.desconto, v.total,
           (SELECT COALESCE(SUM(i.quantidade*(i.preco_unit-i.custo_unit)),0) FROM venda_itens i WHERE i.venda_id=v.id) - v.desconto + v.acrescimo AS lucro
         FROM vendas v LEFT JOIN parceiros c ON c.id = v.cliente_id WHERE v.status='ativa' AND v.criado_em BETWEEN ? AND ? ORDER BY v.id`, [de + ' 00:00:00', ate + ' 23:59:59']);
       return { titulo: 'Vendas por período', periodo, colunas: [
@@ -786,6 +837,10 @@ rotas['rel:gerar'] = async (d) => {
 // ---- backup (admin)
 rotas['backup:gerar'] = async () => db.gerarBackup();
 rotas['backup:listar'] = async () => ({ pasta: db.pastaBackup(), arquivos: db.listarBackups() });
+rotas['backup:dbf'] = async (d) => {
+  exigir(String(d.pasta || '').length > 1, 'Escolha a pasta onde salvar.');
+  return db.exportarDbf(d.pasta);
+};
 rotas['backup:restaurar'] = async (d) => {
   exigir(/\.(sql|db)$/i.test(String(d.arquivo || '')), 'Escolha um arquivo de backup (.db ou .sql).');
   await db.restaurarBackup(d.arquivo);

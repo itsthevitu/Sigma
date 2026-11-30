@@ -2,7 +2,7 @@
 // append/prepend/replaceChildren do navegador escrevem "null" na tela quando recebem null: aqui valores vazios são ignorados
 ['append', 'prepend', 'replaceChildren'].forEach(m => {
   const original = Element.prototype[m];
-  Element.prototype[m] = function (...filhos) { return original.apply(this, filhos.filter(f => f != null && f !== false)); };
+  Element.prototype[m] = function (...filhos) { return original.apply(this, filhos.flat(Infinity).filter(f => f != null && f !== false && f !== '')); };
 });
 const Telas = {};          // cada arquivo em telas/ registra: Telas.nome = { titulo, montar(raiz) }
 const Estado = { usuario: null, info: null };
@@ -63,7 +63,8 @@ const inicioMesISO = () => hojeISO().slice(0, 8) + '01';
 const numero = v => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-const ROTULO_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', boleto: 'Boleto', prazo: 'A prazo' };
+const ROTULO_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', boleto: 'Boleto', prazo: 'A prazo', misto: 'Várias formas' };
+const FORMAS_AGORA = ['dinheiro', 'pix', 'cartao', 'boleto'];
 const ROTULO_ORIGEM = { compra: 'Compra', venda: 'Venda', producao_consumo: 'Consumo na produção', producao_entrada: 'Produção', ajuste: 'Ajuste', perda: 'Perda', uso_interno: 'Uso interno', inventario: 'Inventário', estorno: 'Estorno' };
 const ROTULO_TIPO_PROD = { produto_acabado: 'Produto', materia_prima: 'Matéria-prima' };
 // Produtos sempre aparecem antes das matérias-primas
@@ -76,7 +77,7 @@ const RAMOS = {
     nome: 'Personalizados e encomendas', desc: 'Canecas, copos, lembrancinhas, topos de bolo… feitos sob pedido.', producao: true,
     unidades: ['un', 'cx', 'pç', 'kit', 'm', 'kg'],
     produto: [{ k: 'tema', t: 'Tema / modelo', dica: 'Ex.: Flork, Unicórnio' }, { k: 'tamanho', t: 'Tamanho / medida', dica: 'Ex.: 350 ml, 20 cm' }, { k: 'cor', t: 'Cor' }, { k: 'prazo', t: 'Prazo de produção (dias)', tipo: 'number' }],
-    venda: [{ k: 'entrega', t: 'Data de entrega', tipo: 'date' }, { k: 'personalizacao', t: 'O que será personalizado', tipo: 'textarea', dica: 'Nome, tema, cores, arte…' }]
+    venda: [],
   },
   roupas: {
     nome: 'Loja de roupas', desc: 'Roupas, calçados e acessórios.', producao: false, unidades: ['un', 'pç', 'par'],
@@ -131,6 +132,13 @@ function formatar(f, v) {
     case 'data': return dataBR(v);
     default: return String(v);
   }
+}
+
+// animação curta ao trocar de tela
+function animar(el) {
+  el.classList.remove('anima');
+  void el.offsetWidth;
+  el.classList.add('anima');
 }
 
 // ---------------------------------------------------------------- avisos
@@ -407,4 +415,28 @@ function aplicarCores() {
   st.setProperty('--chrome-2', hsl(mh, Math.min(ms, 55), cl + 8));
   st.setProperty('--chrome-texto', hsl(mh, Math.min(ms, 25), 90));
   st.setProperty('--chrome-suave', hsl(mh, Math.min(ms, 25), 68));
+}
+
+
+// ---------------------------------------------------------------- lista de todos os produtos (atalho Alt)
+function escolherProduto(produtos, titulo = 'Todos os produtos') {
+  return new Promise(resolve => {
+    let escolhido = null;
+    const busca = entrada('search', { placeholder: 'Buscar por nome, código ou código de barras' });
+    const area = h('div', {});
+    const fechar = () => [...document.querySelectorAll('dialog.modal')].pop()?.close();
+    const pintar = () => {
+      const t = busca.value.trim().toLowerCase();
+      const linhas = produtos.filter(p => !t || `${p.nome} ${p.codigo} ${p.extras || ''}`.toLowerCase().includes(t));
+      area.replaceChildren(tabela({ linhas, vazioTitulo: 'Nenhum produto encontrado', aoClicar: p => { escolhido = p; fechar(); }, colunas: [
+        { t: 'Código', k: 'codigo', cls: 'nowrap' },
+        { t: 'Produto', f: p => h('div', {}, h('b', {}, p.nome), detalhesProduto(p, 4) ? h('div', { class: 'suave' }, detalhesProduto(p, 4)) : null) },
+        { t: 'Tipo', f: p => chip(ROTULO_TIPO_PROD[p.tipo], p.tipo === 'materia_prima' ? '' : 'ok') },
+        { t: 'Estoque', dir: true, f: p => h('span', { class: Number(p.estoque) <= 0 ? 'neg' : '' }, `${qtd(p.estoque)} ${p.unidade}`) },
+        { t: 'Preço', dir: true, f: p => Number(p.preco_venda) ? moeda(p.preco_venda) : '—' }] }));
+    };
+    busca.addEventListener('input', pintar);
+    pintar();
+    modal({ titulo, subtitulo: 'Clique em um produto para escolher.', largo: true, salvar: null, cancelar: 'Fechar', corpo: h('div', { class: 'modal-corpo', style: 'padding:0' }, busca, area) }).then(() => resolve(escolhido));
+  });
 }

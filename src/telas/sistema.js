@@ -35,13 +35,15 @@ const kb = n => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB'
 
 Telas.config = {
   titulo: 'Configurações',
+  cache: false,
   async montar(raiz) {
     const info = Estado.info || await window.sigma.info();
     const est = await chamar('armazenamento:estado');
-    const secoes = h('div', { class: 'secoes' });
     const secao = (titulo, ...filhos) => h('section', { class: 'painel secao' }, h('h2', {}, titulo), ...filhos);
+    const painelAba = (...secoes) => h('div', { class: 'painel-rolagem' }, h('div', { class: 'cfg-grade' }, secoes));
+    const salvarCfg = async (dados, msg) => { Estado.config = await chamar('config:salvar', dados); toast(msg, 'ok'); };
 
-    // ---- onde guardar os dados
+    // ---- Geral: onde guardar os dados + sobre/atualização
     const modoEl = h('div', { class: 'escolhas duas' }, [['local', 'Neste computador', 'Arquivo no seu computador. Não precisa instalar nada.'], ['mysql', 'Banco de dados', 'MySQL. Para usar em mais de um computador.']].map(([id, t, d]) =>
       h('button', { type: 'button', class: 'escolha' + (id === est.modo ? ' ativa' : ''), onclick: async () => {
         if (id === est.modo) return;
@@ -50,93 +52,117 @@ Telas.config = {
         if (!ok) return;
         await rodar(null, async () => { const st = await chamar('armazenamento:definir', { modo: id }); if (!st.conectado) return telaConexao(st.erro); await sair(); });
       } }, h('b', {}, t), h('span', {}, d))));
-    secoes.append(secao('Onde os dados ficam guardados', modoEl,
-      est.modo === 'local' ? h('p', { class: 'suave' }, `Arquivo: ${est.arquivo || ''}`) : null));
-    if (ehAdmin() && est.modo === 'mysql') {
-      const cfg = await chamar('db:config-ler');
-      secoes.append(secao('Conexão com o banco de dados', h('p', { class: 'suave' }, 'Ao salvar, o programa reconecta e pede o login novamente.'),
-        formularioConexao(cfg, async () => { toast('Conexão atualizada.', 'ok'); await sair(); })));
-    }
-
-    // ---- ramo do negócio
-    if (ehAdmin()) {
-      const produz = entrada('checkbox'); produz.checked = usaProducao();
-      let ramoEscolhido = Estado.config.ramo;
-      const ramo = escolhaRamo(id => { ramoEscolhido = id; produz.checked = RAMOS[id].producao; }, Estado.config.ramo);
-      secoes.append(secao('Ramo do negócio', h('p', { class: 'suave' }, 'O ramo define quais campos aparecem nos produtos e nas vendas. Os dados que você já cadastrou não são apagados.'), ramo.el,
-        h('label', { class: 'marcar' }, produz, 'Eu mesmo(a) produzo o que vendo (mostra matérias-primas, receitas e "Produzir")'),
-        h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => {
-          Estado.config = await chamar('config:salvar', { ramo: ramoEscolhido, usa_producao: produz.checked });
-          montarMenu(); toast('Ramo atualizado.', 'ok');
-        }) }, 'Salvar ramo'))));
-    }
-
-    // ---- cores
-    const cor = lerCores() || CORES_PADRAO;
-    const dest = entrada('color', { value: cor.destaque }), menuCor = entrada('color', { value: cor.menu });
-    const aplicar = () => salvarCores({ destaque: dest.value, menu: menuCor.value });
-    dest.addEventListener('input', aplicar); menuCor.addEventListener('input', aplicar);
-    secoes.append(secao('Cores do sistema', h('p', { class: 'suave' }, 'Escolha um conjunto pronto ou monte o seu. A mudança aparece na hora e fica guardada neste computador.'),
-      h('div', { class: 'cores-prontas' }, CORES_PRONTAS.map(([nome, d, m]) => h('button', { type: 'button', class: 'cor-pronta', title: nome, 'aria-label': nome,
-        style: `background:linear-gradient(135deg, ${d} 50%, ${m} 50%)`, onclick: () => { dest.value = d; menuCor.value = m; aplicar(); } }))),
-      h('div', { class: 'linha-campos', style: 'grid-template-columns: auto auto 1fr; align-items:end' },
-        campo('Cor de destaque', dest, 'Botões e links'), campo('Cor do menu', menuCor, 'Menu e barra de título'),
-        h('div', {}, h('button', { class: 'btn sec', onclick: () => { salvarCores(null); dest.value = CORES_PADRAO.destaque; menuCor.value = CORES_PADRAO.menu; } }, 'Voltar às cores originais')))));
-
-    // ---- minha senha
-    const at = entrada('password', { required: true, autocomplete: 'current-password' }), nv = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' }), nv2 = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' });
-    secoes.append(h('form', { class: 'painel secao', onsubmit: async e => {
-      e.preventDefault();
-      if (nv.value !== nv2.value) return toast('As senhas novas não conferem.', 'erro');
-      await rodar(null, async () => { await chamar('auth:trocar-senha', { atual: at.value, nova: nv.value }); toast('Senha alterada.', 'ok'); e.target.reset(); });
-    } }, h('h2', {}, 'Minha senha'), h('div', { class: 'linha-campos' }, campo('Senha atual', at), campo('Nova senha', nv), campo('Repita a nova senha', nv2)),
-      h('div', {}, h('button', { class: 'btn', type: 'submit' }, 'Alterar senha'))));
-
-    // ---- backup
-    if (ehAdmin()) {
-      const areaBackup = h('div', {});
-      const restaurar = async (arquivo, nome) => {
-        const ok = await confirmar(`Restaurar "${nome}"?`, { titulo: 'Restaurar backup', ok: 'Restaurar', perigo: true,
-          detalhe: 'Todos os dados atuais serão substituídos pelo conteúdo do backup. Antes de restaurar, o programa guarda uma cópia de segurança. Depois você precisará entrar de novo.' });
-        if (!ok) return;
-        await rodar(null, async () => { await chamar('backup:restaurar', { arquivo }); toast('Backup restaurado.', 'ok'); await sair(); });
-      };
-      const pintarBackups = async () => {
-        const b = await chamar('backup:listar');
-        areaBackup.replaceChildren(
-          h('p', { class: 'suave' }, `Pasta dos backups: ${b.pasta}`),
-          tabela({ linhas: b.arquivos, vazioTitulo: 'Nenhum backup ainda', vazioTexto: 'Gere o primeiro backup agora.', colunas: [
-            { t: 'Arquivo', k: 'nome' }, { t: 'Data', f: a => dataHora(a.data.replace('T', ' ')) }, { t: 'Tamanho', dir: true, f: a => kb(a.tamanho) },
-            { t: '', cls: 'acoes', f: a => h('button', { class: 'btn sec mini', onclick: () => restaurar(a.arquivo, a.nome) }, 'Restaurar') }] }));
-      };
-      secoes.append(secao('Backup (cópia de segurança)',
-        h('div', { style: 'display:flex;gap:8px' },
-          h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => { const r = await chamar('backup:gerar'); toast(`Backup salvo: ${r.nome}`, 'ok'); window.sigma.mostrarArquivo(r.arquivo); pintarBackups(); }) }, 'Gerar backup agora'),
-          h('button', { class: 'btn sec', onclick: () => rodar(null, async () => { const a = await window.sigma.escolherBackup(); if (a) restaurar(a, a.split(/[\\/]/).pop()); }) }, 'Restaurar de um arquivo…')),
-        areaBackup));
-      await pintarBackups();
-    }
-
-    // ---- sobre e atualização (GitHub)
     const btnAtu = h('button', { class: 'btn sec', onclick: () => rodar(btnAtu, async () => {
       const r = await window.sigma.verificarAtualizacao();
       const msg = { 'sem-repo': 'Informe o repositório do GitHub (GITHUB_REPO) no arquivo .env para receber atualizações.', atualizado: `Você já está na versão mais recente (${r.versaoAtual}).`,
         adiada: `Atualização para ${r.versao} adiada.`, erro: `Não foi possível verificar agora.${r.mensagem ? ' ' + r.mensagem : ''}`, ocupado: 'Já há uma verificação em andamento.' }[r.estado];
       if (msg) toast(msg, r.estado === 'erro' || r.estado === 'sem-repo' ? 'erro' : '');
     }) }, 'Verificar atualizações');
-    secoes.append(secao('Sobre e atualização', h('p', {}, `${info.nome} · versão ${info.versao}`),
+    const geral = [secao('Onde os dados ficam guardados', modoEl, est.modo === 'local' ? h('p', { class: 'suave' }, `Arquivo: ${est.arquivo || ''}`) : null)];
+    if (ehAdmin() && est.modo === 'mysql') geral.push(secao('Conexão com o banco de dados', h('p', { class: 'suave' }, 'Ao salvar, o programa reconecta e pede o login novamente.'),
+      formularioConexao(await chamar('db:config-ler'), async () => { toast('Conexão atualizada.', 'ok'); await sair(); })));
+    geral.push(secao('Sobre e atualização', h('p', {}, `${info.nome} · versão ${info.versao}`),
       h('p', { class: 'suave' }, info.repo ? `Atualizações pelo GitHub: ${info.repo}` : 'Atualizações pelo GitHub: repositório não configurado (GITHUB_REPO no arquivo .env).'),
-      h('p', { class: 'suave' }, `Programa instalado em: ${info.pasta}`), h('p', { class: 'suave' }, `Seus dados e backups ficam em: ${info.dados}`),
-      h('div', {}, btnAtu)));
+      h('p', { class: 'suave' }, `Programa instalado em: ${info.pasta}`), h('p', { class: 'suave' }, `Seus dados e backups ficam em: ${info.dados}`), h('div', {}, btnAtu)));
 
-    raiz.append(cabecalho('Configurações', 'Onde guardar os dados, ramo, cores, senha e backup.'), secoes);
+    // ---- Empresa e impressão
+    const cfg = Estado.config;
+    const emp = { empresa: entrada('text', { value: cfg.empresa || '', maxlength: 150 }), empresa_doc: entrada('text', { value: cfg.empresa_doc || '', maxlength: 150, placeholder: 'CNPJ ou CPF' }),
+      empresa_tel: entrada('text', { value: cfg.empresa_tel || '', maxlength: 150 }), empresa_end: entrada('text', { value: cfg.empresa_end || '', maxlength: 150, placeholder: 'Rua, número, bairro, cidade' }),
+      empresa_msg: entrada('text', { value: cfg.empresa_msg || '', maxlength: 200, placeholder: 'Ex.: Obrigado pela preferência!' }) };
+    const modelo = seletor(MODELOS_IMPRESSAO, cfg.modelo_impressao || 'a4');
+    const vendaTeste = () => ({ id: 123, criado_em: hoje2() + ' 14:30:00', cliente: 'Cliente de exemplo', extras: JSON.stringify({ entrega: hojeISO(5) }), status: 'ativa', subtotal: 130, desconto: 10, acrescimo: 0, total: 120,
+      obs: 'Exemplo de observação / personalização do pedido.', forma: 'misto', itens: [{ codigo: '0001', nome: 'Caneca personalizada', unidade: 'un', quantidade: 2, preco_unit: 40 }, { codigo: '0002', nome: 'Topo de bolo', unidade: 'un', quantidade: 1, preco_unit: 50 }],
+      pagamentos: [{ forma: 'pix', valor: 70, detalhe: '' }, { forma: 'prazo', valor: 50, detalhe: '2x; depois em boleto' }] });
+    const hoje2 = () => hojeISO();
+    const testar = (acao) => rodar(null, async () => {
+      const antes = Estado.config; Estado.config = { ...cfg, ...Object.fromEntries(Object.entries(emp).map(([k, el]) => [k, el.value])) };
+      try {
+        const html = htmlVenda(vendaTeste(), modelo.value), opc = { larguraMm: larguraCupom(modelo.value) };
+        if (acao === 'imprimir') await window.sigma.imprimirHtml(html, opc);
+        else { const c = await window.sigma.exportarPDF('modelo_de_teste.pdf', html, opc); if (c) { toast('PDF de teste salvo.', 'ok'); window.sigma.mostrarArquivo(c); } }
+      } finally { Estado.config = antes; }
+    });
+    const empresaAba = ehAdmin() ? [
+      secao('Dados da empresa (saem no comprovante)', campo('Nome da empresa', emp.empresa), campo('CNPJ / CPF', emp.empresa_doc), campo('Telefone / WhatsApp', emp.empresa_tel), campo('Endereço', emp.empresa_end), campo('Mensagem no rodapé', emp.empresa_msg),
+        h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, () => salvarCfg(Object.fromEntries(Object.entries(emp).map(([k, el]) => [k, el.value])), 'Dados da empresa salvos.')) }, 'Salvar dados da empresa'))),
+      secao('Modelo do comprovante de venda', h('p', { class: 'suave' }, 'Escolha o modelo usado por padrão ao imprimir ou salvar em PDF. Na hora de imprimir você ainda pode trocar.'),
+        campo('Modelo padrão', modelo, 'A4 completo para impressora comum; cupom para impressora térmica (80 ou 58 mm).'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, () => salvarCfg({ modelo_impressao: modelo.value }, 'Modelo salvo.')) }, 'Salvar modelo'),
+          h('button', { class: 'btn sec', onclick: () => testar('imprimir') }, 'Imprimir teste'), h('button', { class: 'btn sec', onclick: () => testar('pdf') }, 'Salvar PDF de teste')))
+    ] : [h('p', { class: 'suave' }, 'Somente o administrador pode alterar estes dados.')];
+
+    // ---- Negócio (ramo)
+    const produz = entrada('checkbox'); produz.checked = usaProducao();
+    let ramoEscolhido = cfg.ramo;
+    const ramo = escolhaRamo(id => { ramoEscolhido = id; produz.checked = RAMOS[id].producao; }, cfg.ramo);
+    const negocio = ehAdmin() ? [secao('Ramo do negócio', h('p', { class: 'suave' }, 'O ramo define os campos que aparecem nos produtos. Os dados já cadastrados não são apagados.'), ramo.el,
+      h('label', { class: 'marcar' }, produz, 'Eu mesmo(a) produzo o que vendo (mostra matérias-primas, receitas e "Produzir")'),
+      h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => { await salvarCfg({ ramo: ramoEscolhido, usa_producao: produz.checked }, 'Ramo atualizado.'); limparCache(); montarMenu(); }) }, 'Salvar ramo')))] : [h('p', { class: 'suave' }, 'Somente o administrador pode alterar o ramo.')];
+
+    // ---- Aparência
+    const cor = lerCores() || CORES_PADRAO;
+    const dest = entrada('color', { value: cor.destaque }), menuCor = entrada('color', { value: cor.menu });
+    const aplicar = () => salvarCores({ destaque: dest.value, menu: menuCor.value });
+    dest.addEventListener('input', aplicar); menuCor.addEventListener('input', aplicar);
+    const aparencia = [secao('Cores do sistema', h('p', { class: 'suave' }, 'Escolha um conjunto pronto ou monte o seu. A mudança aparece na hora e fica guardada neste computador.'),
+      h('div', { class: 'cores-prontas' }, CORES_PRONTAS.map(([nome, d, m]) => h('button', { type: 'button', class: 'cor-pronta', title: nome, 'aria-label': nome,
+        style: `background:linear-gradient(135deg, ${d} 50%, ${m} 50%)`, onclick: () => { dest.value = d; menuCor.value = m; aplicar(); } }))),
+      h('div', { class: 'linha-campos', style: 'grid-template-columns: auto auto 1fr' },
+        campo('Cor de destaque', dest, 'Botões e links'), campo('Cor do menu', menuCor, 'Menu e barra de título'),
+        h('div', { style: 'align-self:center' }, h('button', { class: 'btn sec', onclick: () => { salvarCores(null); dest.value = CORES_PADRAO.destaque; menuCor.value = CORES_PADRAO.menu; } }, 'Cores originais'))))];
+
+    // ---- Dados e backup
+    const areaBackup = h('div', {});
+    const restaurar = async (arquivo, nome) => {
+      const ok = await confirmar(`Restaurar "${nome}"?`, { titulo: 'Restaurar backup', ok: 'Restaurar', perigo: true,
+        detalhe: 'Todos os dados atuais serão substituídos pelo conteúdo do backup. Antes de restaurar, o programa guarda uma cópia de segurança. Depois você precisará entrar de novo.' });
+      if (!ok) return;
+      await rodar(null, async () => { await chamar('backup:restaurar', { arquivo }); toast('Backup restaurado.', 'ok'); await sair(); });
+    };
+    const pintarBackups = async () => {
+      const b = await chamar('backup:listar');
+      areaBackup.replaceChildren(h('p', { class: 'suave' }, `Pasta dos backups: ${b.pasta}`),
+        h('div', { style: 'max-height:210px;overflow:auto' }, tabela({ linhas: b.arquivos, vazioTitulo: 'Nenhum backup ainda', vazioTexto: 'Gere o primeiro backup agora.', colunas: [
+          { t: 'Arquivo', k: 'nome' }, { t: 'Data', f: a => dataHora(a.data.replace('T', ' ')) }, { t: 'Tamanho', dir: true, f: a => kb(a.tamanho) },
+          { t: '', cls: 'acoes', f: a => h('button', { class: 'btn sec mini', onclick: () => restaurar(a.arquivo, a.nome) }, 'Restaurar') }] })));
+    };
+    const dados = ehAdmin() ? [
+      secao('Backup (cópia de segurança)', h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => { const r = await chamar('backup:gerar'); toast(`Backup salvo: ${r.nome}`, 'ok'); window.sigma.mostrarArquivo(r.arquivo); pintarBackups(); }) }, 'Gerar backup agora'),
+        h('button', { class: 'btn sec', onclick: () => rodar(null, async () => { const a = await window.sigma.escolherBackup(); if (a) restaurar(a, a.split(/[\\/]/).pop()); }) }, 'Restaurar de um arquivo…')), areaBackup),
+      secao('Exportar em DBF', h('p', { class: 'suave' }, 'Gera uma cópia dos seus dados em arquivos .DBF (um por tabela: produtos, vendas, clientes…). Abre no Excel, LibreOffice, Access e programas de contabilidade. As senhas não são exportadas.'),
+        h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => {
+          const pasta = await window.sigma.escolherPasta();
+          if (!pasta) return;
+          const r = await chamar('backup:dbf', { pasta });
+          toast(`Exportado: ${r.arquivos.length} arquivos .DBF.`, 'ok'); window.sigma.mostrarArquivo(r.pasta);
+        }) }, 'Exportar backup em .DBF…')))
+    ] : [h('p', { class: 'suave' }, 'Somente o administrador pode fazer backup.')];
+    if (ehAdmin()) await pintarBackups();
+
+    // ---- Conta
+    const at = entrada('password', { required: true, autocomplete: 'current-password' }), nv = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' }), nv2 = entrada('password', { required: true, minlength: 6, autocomplete: 'new-password' });
+    const conta = [h('form', { class: 'painel secao', onsubmit: async e => {
+      e.preventDefault();
+      if (nv.value !== nv2.value) return toast('As senhas novas não conferem.', 'erro');
+      await rodar(null, async () => { await chamar('auth:trocar-senha', { atual: at.value, nova: nv.value }); await window.sigma.login.limpar(); toast('Senha alterada.', 'ok'); e.target.reset(); });
+    } }, h('h2', {}, 'Minha senha'), campo('Senha atual', at), campo('Nova senha', nv), campo('Repita a nova senha', nv2), h('div', {}, h('button', { class: 'btn', type: 'submit' }, 'Alterar senha')))];
+
+    const ABAS = [['geral', 'Geral', geral], ['empresa', 'Empresa e impressão', empresaAba], ['negocio', 'Negócio', negocio], ['aparencia', 'Aparência', aparencia], ['dados', 'Dados e backup', dados], ['conta', 'Conta', conta]];
+    const paineis = ABAS.map(([id, , conteudo]) => { const p = painelAba(...conteudo); p.hidden = id !== 'geral'; return p; });
+    const barra = h('div', { class: 'abas' });
+    const pintarAbas = (ativa) => barra.replaceChildren(...ABAS.map(([id, t], i) => h('button', { type: 'button', class: id === ativa ? 'ativa' : '', onclick: () => { paineis.forEach((p, k) => { p.hidden = k !== i; }); animar(paineis[i]); pintarAbas(id); } }, t)));
+    pintarAbas('geral');
+    raiz.append(cabecalho('Configurações', 'Dados, empresa, impressão, cores, backup e conta.'), h('div', { class: 'sub-abas' }, barra), ...paineis);
   }
 };
 
 Telas.usuarios = {
   titulo: 'Usuários',
   async montar(raiz) {
-    const lista = h('div', {});
+    const lista = h('div', { class: 'lista-flex' });
     async function carregar() {
       const linhas = await chamar('usuarios:listar');
       lista.replaceChildren(tabela({ linhas, classeLinha: u => u.ativo ? '' : 'cancelada', colunas: [
@@ -159,6 +185,7 @@ Telas.usuarios = {
       if (ok) { toast('Usuário salvo.', 'ok'); carregar(); }
     }
     raiz.append(cabecalho('Usuários', 'Quem pode entrar no sistema e com qual perfil.', h('button', { class: 'btn', onclick: () => editar(null) }, '+ Novo usuário')), lista);
+    raiz.refrescar = carregar;
     await carregar();
   }
 };

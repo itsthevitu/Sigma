@@ -1,3 +1,33 @@
+async function abrirCadastroParceiro(tipo, p) {
+  const cli = tipo === 'cliente';
+  const n = { novo: cli ? 'Novo cliente' : 'Novo fornecedor' };
+    const novo = !p;
+    p = p || { ativo: 1 };
+    const c = {
+      nome: entrada('text', { value: p.nome || '', required: true, maxlength: 150 }),
+      documento: entrada('text', { value: p.documento || '', maxlength: 20, placeholder: 'CPF ou CNPJ' }),
+      telefone: entrada('text', { value: p.telefone || '', maxlength: 30 }),
+      email: entrada('email', { value: p.email || '', maxlength: 120 }),
+      endereco: entrada('text', { value: p.endereco || '', maxlength: 200 }),
+      cidade: entrada('text', { value: p.cidade || '', maxlength: 80 }),
+      uf: entrada('text', { value: p.uf || '', maxlength: 2, style: 'text-transform:uppercase' }),
+      obs: h('textarea', { maxlength: 500 }, p.obs || '')
+    };
+    const ativo = entrada('checkbox'); ativo.checked = !!p.ativo;
+    const ok = await modal({
+      titulo: novo ? n.novo : `Editar ${p.nome}`, largo: true, salvar: novo ? 'Cadastrar' : 'Salvar',
+      corpo: h('div', { class: 'modal-corpo', style: 'padding:0' },
+        campo('Nome / Razão social', c.nome),
+        h('div', { class: 'linha-campos dois' }, campo('CPF / CNPJ', c.documento), campo('Telefone', c.telefone)),
+        campo('E-mail', c.email), campo('Endereço', c.endereco),
+        h('div', { class: 'linha-campos', style: 'grid-template-columns: 3fr 1fr' }, campo('Cidade', c.cidade), campo('UF', c.uf)),
+        campo('Observações', c.obs),
+        novo ? null : h('label', { class: 'marcar' }, ativo, 'Cadastro ativo')),
+      aoSalvar: () => chamar('parceiros:salvar', { id: p.id, tipo, ativo: novo ? 1 : ativo.checked ? 1 : 0, ...Object.fromEntries(Object.entries(c).map(([k, el]) => [k, el.value])) })
+    });
+    return ok;
+}
+
 // Clientes e fornecedores usam a mesma tela
 function criarTelaParceiros(tipo) {
   const cli = tipo === 'cliente';
@@ -7,7 +37,7 @@ function criarTelaParceiros(tipo) {
     titulo: n.titulo,
     async montar(raiz, params) {
       const f = { busca: '', inativos: false };
-      const lista = h('div', {}, carregando());
+      const lista = h('div', { class: 'lista-flex' }, carregando());
       const busca = entrada('search', { placeholder: 'Nome, documento ou telefone', oninput: debounce(e => { f.busca = e.target.value; carregar(); }) });
       const inativos = entrada('checkbox', { onchange: e => { f.inativos = e.target.checked; carregar(); } });
 
@@ -35,30 +65,7 @@ function criarTelaParceiros(tipo) {
       }
 
       async function editar(p) {
-        const novo = !p;
-        p = p || { ativo: 1 };
-        const c = {
-          nome: entrada('text', { value: p.nome || '', required: true, maxlength: 150 }),
-          documento: entrada('text', { value: p.documento || '', maxlength: 20, placeholder: 'CPF ou CNPJ' }),
-          telefone: entrada('text', { value: p.telefone || '', maxlength: 30 }),
-          email: entrada('email', { value: p.email || '', maxlength: 120 }),
-          endereco: entrada('text', { value: p.endereco || '', maxlength: 200 }),
-          cidade: entrada('text', { value: p.cidade || '', maxlength: 80 }),
-          uf: entrada('text', { value: p.uf || '', maxlength: 2, style: 'text-transform:uppercase' }),
-          obs: h('textarea', { maxlength: 500 }, p.obs || '')
-        };
-        const ativo = entrada('checkbox'); ativo.checked = !!p.ativo;
-        const ok = await modal({
-          titulo: novo ? n.novo : `Editar ${p.nome}`, salvar: novo ? 'Cadastrar' : 'Salvar',
-          corpo: h('div', { class: 'modal-corpo', style: 'padding:0' },
-            campo('Nome / Razão social', c.nome),
-            h('div', { class: 'linha-campos dois' }, campo('CPF / CNPJ', c.documento), campo('Telefone', c.telefone)),
-            campo('E-mail', c.email), campo('Endereço', c.endereco),
-            h('div', { class: 'linha-campos', style: 'grid-template-columns: 3fr 1fr' }, campo('Cidade', c.cidade), campo('UF', c.uf)),
-            campo('Observações', c.obs),
-            novo ? null : h('label', { class: 'marcar' }, ativo, 'Cadastro ativo')),
-          aoSalvar: () => chamar('parceiros:salvar', { id: p.id, tipo, ativo: novo ? 1 : ativo.checked ? 1 : 0, ...Object.fromEntries(Object.entries(c).map(([k, el]) => [k, el.value])) })
-        });
+        const ok = await abrirCadastroParceiro(tipo, p);
         if (ok) { toast('Cadastro salvo.', 'ok'); carregar(); }
       }
 
@@ -86,6 +93,7 @@ function criarTelaParceiros(tipo) {
           h('button', { class: 'btn', onclick: () => editar(null) }, '+ ' + n.novo)),
         h('div', { class: 'filtros' }, h('label', { class: 'campo busca' }, h('span', { class: 'rot' }, 'Buscar'), busca), h('label', { class: 'marcar' }, inativos, 'Mostrar inativos')),
         lista);
+      raiz.refrescar = carregar;
       await carregar();
       if (params && params.novo) editar(null);
     }

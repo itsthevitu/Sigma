@@ -14,7 +14,7 @@ Telas.relatorios = {
   titulo: 'Relatórios',
   async montar(raiz) {
     const f = { tipo: 'estoque', de: inicioMesISO(), ate: hojeISO() };
-    const resultado = h('div', {});
+    const resultado = h('div', { class: 'rel-res' });
     const filtros = h('div', { class: 'filtros' });
     const botoes = h('div', { class: 'acoes' });
     const menu = h('div', { class: 'painel', style: 'padding:6px' });
@@ -30,7 +30,7 @@ Telas.relatorios = {
       const usa = RELATORIOS.find(r => r[0] === f.tipo)[3];
       const de = entrada('date', { value: f.de, onchange: e => { f.de = e.target.value; } });
       const ate = entrada('date', { value: f.ate, onchange: e => { f.ate = e.target.value; } });
-      filtros.replaceChildren(usa ? [campo('De', de), campo('Até', ate)] : '', h('button', { class: 'btn', onclick: gerar }, 'Gerar relatório'));
+      filtros.replaceChildren(...(usa ? [campo('De', de), campo('Até', ate)] : []), h('button', { class: 'btn', onclick: gerar }, 'Gerar relatório'));
       botoes.replaceChildren(
         h('button', { class: 'btn sec', onclick: () => atual && rodar(null, () => exportar('csv', atual)) }, 'Exportar CSV'),
         h('button', { class: 'btn sec', onclick: () => atual && rodar(null, () => exportar('pdf', atual)) }, 'Exportar PDF'));
@@ -55,7 +55,7 @@ Telas.relatorios = {
     pintarMenu(); pintarFiltros();
     raiz.append(
       cabecalho('Relatórios', 'Escolha um relatório, ajuste o período e exporte em CSV (Excel) ou PDF.', botoes),
-      h('div', { style: 'display:grid;grid-template-columns:260px 1fr;gap:18px;align-items:start' }, menu, h('div', {}, filtros, resultado)));
+      h('div', { class: 'rel-grade' }, menu, h('div', {}, filtros, resultado)));
     await gerar();
   }
 };

@@ -29,3 +29,13 @@ O `.env` é preservado durante a atualização; os dados e backups não são toc
 ## Ramos
 Personalizados, loja de roupas, perfumaria, mercado e outro. O ramo define os campos extras dos produtos e das vendas
 e se o negócio produz o que vende (matéria-prima, receita e "Produzir"). Dá para mudar em Configurações.
+
+## Entrada no sistema
+1. **Login:** usuário e senha, com a opção "Salvar login neste computador" (a senha é guardada criptografada pelo Windows). O botão **Configuração** (canto inferior direito) permite escolher onde guardar os dados (neste computador ou MySQL).
+2. **Primeiro acesso:** nome, empresa, usuário, senha e ramo → depois a pergunta de onde guardar os dados.
+
+## Comprovante de venda
+Depois de registrar uma venda: **Imprimir**, **Salvar PDF** ou **Copiar para WhatsApp**. Em Configurações → *Empresa e impressão* ficam os dados da empresa e o modelo padrão: A4 completo, cupom 80 mm ou cupom 58 mm (impressora térmica).
+
+## Exportar em DBF
+Configurações → *Dados e backup* → **Exportar backup em .DBF**: gera um arquivo .dbf por tabela (as senhas não são exportadas).

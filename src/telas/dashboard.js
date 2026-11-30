@@ -18,7 +18,7 @@ function graficoColunas({ rotulos, series, mes }) {
   const cols = rotulos.map((r, i) => h('div', { class: 'col', title: `${_fmtDia(r, mes)}\n` + series.map(s => `${s.nome}: ${moeda(s.valores[i])}`).join('\n') },
     series.map(s => h('i', { class: s.cor, style: `height:${s.valores[i] ? Math.max(2, s.valores[i] / max * 100) : 0}%` }))));
   const passo = Math.max(1, Math.ceil(rotulos.length / 8));
-  return h('div', {},
+  return h('div', { class: 'graf-raiz' },
     series.length > 1 ? h('div', { class: 'legenda' }, series.map(s => h('span', {}, h('i', { class: s.cor }), s.nome))) : null,
     h('div', { class: 'grafico' }, h('div', { class: 'eixo' }, cols),
       h('div', { class: 'rotulos' }, rotulos.filter((_, i) => i % passo === 0 || i === rotulos.length - 1).map(r => h('span', {}, _fmtDia(r, mes))))));
@@ -37,7 +37,7 @@ function listaBarras(itens, { cor = 'c-venda', fmt = moeda, vazioTexto = 'Sem da
 function variacao(atual, anterior, inverso = false) {
   if (!anterior) return atual ? h('span', { class: 'det' }, 'sem período anterior para comparar') : h('span', { class: 'det' }, '');
   const pct = (atual - anterior) / anterior * 100;
-  return h('span', { class: 'det' }, h('span', { class: 'var ' + (inverso ? 'inverso ' : '') + (pct >= 0 ? 'sobe' : 'desce') }, `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(0)}%`), ' vs. período anterior');
+  return h('span', { class: 'det' }, h('span', { class: 'var ' + (inverso ? 'inverso ' : '') + (pct >= 0 ? 'sobe' : 'desce') }, `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(0)}%`), ' vs. anterior');
 }
 
 const kpi = (rotulo, valor, detalhe, classe = '') => h('div', { class: 'kpi' }, h('div', { class: 'rot' }, rotulo), h('div', { class: 'val ' + classe }, valor), detalhe ? (detalhe instanceof Node ? detalhe : h('div', { class: 'det' }, detalhe)) : null);
@@ -58,7 +58,7 @@ Telas.dashboard = {
   titulo: 'Dashboard',
   async montar(raiz) {
     const f = { de: inicioMesISO(), ate: hojeISO(), aba: 'geral', atalho: 'mes' };
-    const corpo = h('div', {}, carregando());
+    const corpo = h('div', { class: 'dash' }, carregando());
     const de = entrada('date', { value: f.de, onchange: e => { f.de = e.target.value; f.atalho = ''; pintarAtalhos(); carregar(); } });
     const ate = entrada('date', { value: f.ate, onchange: e => { f.ate = e.target.value; f.atalho = ''; pintarAtalhos(); carregar(); } });
 
@@ -73,6 +73,7 @@ Telas.dashboard = {
     const ABAS = [['geral', 'Visão geral'], ['vendas', 'Vendas e recebimentos'], ['despesas', 'Despesas']];
     function pintarAbas() { abas.replaceChildren(...ABAS.map(([id, t]) => h('button', { type: 'button', class: f.aba === id ? 'ativa' : '', onclick: () => { f.aba = id; pintarAbas(); desenhar(); } }, t))); }
 
+    const periodoEl = h('span', { class: 'suave', style: 'align-self:center;margin-left:auto' });
     let dados = null;
     async function carregar() {
       corpo.replaceChildren(carregando());
@@ -88,91 +89,81 @@ Telas.dashboard = {
       if (f.aba === 'geral') conteudo = abaGeral(d, mes);
       else if (f.aba === 'vendas') conteudo = abaVendas(d, mes);
       else conteudo = abaDespesas(d, mes);
-      corpo.replaceChildren(h('p', { class: 'suave', style: 'margin-bottom:10px' }, `Período: ${periodoTxt}`), conteudo);
+      corpo.replaceChildren(conteudo); periodoEl.textContent = `Período: ${periodoTxt}`;
     }
+
+    const corpoGrade = (cls, ...blocos) => h('div', { class: 'dash-corpo ' + cls }, blocos);
+    const faixaKpis = (cls, ...k) => h('div', { class: 'kpis ' + cls }, k);
 
     function abaGeral(d, mes) {
       const s = serieCompleta(d.periodo.de, d.periodo.ate, mes, d.receb.serie, d.desp.serie);
       const res = d.resultado;
-      return h('div', {},
-        h('div', { class: 'kpis' },
+      return [
+        faixaKpis('oito',
           kpi('Vendas', moeda(d.vendas.total), variacao(d.vendas.total, d.vendas.anterior.total)),
           kpi('Recebido', moeda(d.receb.recebido), variacao(d.receb.recebido, d.receb.anterior)),
           kpi('Despesas pagas', moeda(d.desp.pago), variacao(d.desp.pago, d.desp.anterior, true)),
-          kpi('Saldo do período', moeda(res.caixa), 'Recebido − despesas pagas', res.caixa < 0 ? 'neg' : 'pos')),
-        h('div', { class: 'kpis' },
-          kpi('Lucro bruto das vendas', moeda(res.lucro_bruto), 'Vendas − custo dos produtos'),
-          kpi('Despesas do negócio', moeda(res.despesas_operacionais), 'Aluguel, contas, etc. (sem compras de estoque)'),
-          kpi('Resultado estimado', moeda(res.operacional), 'Lucro bruto − despesas do negócio', res.operacional < 0 ? 'neg' : 'pos'),
-          kpi('Ticket médio', moeda(d.vendas.ticket), `${d.vendas.qtd} ${d.vendas.qtd === 1 ? 'venda' : 'vendas'} no período`)),
-        h('div', { class: 'grade-2 larga' },
+          kpi('Saldo do período', moeda(res.caixa), 'Recebido − pago', res.caixa < 0 ? 'neg' : 'pos'),
+          kpi('Lucro bruto', moeda(res.lucro_bruto), 'Vendas − custo'),
+          kpi('Resultado estimado', moeda(res.operacional), 'Lucro − despesas', res.operacional < 0 ? 'neg' : 'pos'),
+          kpi('A receber', moeda(d.receb.aberto.aberto), `${moeda(d.receb.aberto.vencido)} vencido`),
+          kpi('A pagar', moeda(d.desp.aberto.aberto), `${moeda(d.desp.aberto.vencido)} vencido`)),
+        corpoGrade('',
           bloco('Entradas e saídas de dinheiro', graficoColunas({ rotulos: s.rotulos, mes, series: [{ nome: 'Recebido', cor: 'c-receb', valores: s.valores[0] }, { nome: 'Despesas pagas', cor: 'c-desp', valores: s.valores[1] }] })),
-          bloco('Em aberto agora', h('div', {},
-            h('div', { class: 'item-lista' }, h('div', { class: 'princ' }, h('b', {}, 'A receber'), h('span', {}, `${d.receb.aberto.qtd} lançamentos`)), h('b', { class: 'pos' }, moeda(d.receb.aberto.aberto))),
-            h('div', { class: 'item-lista' }, h('div', { class: 'princ' }, h('b', {}, 'A pagar'), h('span', {}, `${d.desp.aberto.qtd} lançamentos`)), h('b', { class: 'neg' }, moeda(d.desp.aberto.aberto))),
-            h('div', { class: 'item-lista' }, h('div', { class: 'princ' }, h('b', {}, 'Receber vencido'), h('span', {}, 'Clientes em atraso')), h('b', { class: Number(d.receb.aberto.vencido) ? 'neg' : '' }, moeda(d.receb.aberto.vencido))),
-            h('div', { class: 'item-lista' }, h('div', { class: 'princ' }, h('b', {}, 'Pagar vencido'), h('span', {}, 'Contas em atraso')), h('b', { class: Number(d.desp.aberto.vencido) ? 'neg' : '' }, moeda(d.desp.aberto.vencido)))))),
-        h('div', { class: 'grade-2' },
           bloco('Mais vendidos', listaBarras(d.vendas.top_produtos.map(p => ({ rotulo: `${p.nome} · ${qtd(p.qtd)} ${p.unidade}`, valor: p.receita })), { vazioTexto: 'Nenhuma venda no período.' })),
-          bloco('Para onde vai o dinheiro', listaBarras(d.desp.por_categoria.map(c => ({ rotulo: c.categoria, valor: c.total })), { cor: 'c-desp', vazioTexto: 'Nenhuma despesa paga no período.' }))));
+          bloco('Para onde vai o dinheiro', listaBarras(d.desp.por_categoria.map(c => ({ rotulo: c.categoria, valor: c.total })), { cor: 'c-desp', vazioTexto: 'Nenhuma despesa paga no período.' })))
+      ];
     }
 
     function abaVendas(d, mes) {
       const v = d.vendas, r = d.receb;
       const sv = serieCompleta(d.periodo.de, d.periodo.ate, mes, v.serie, r.serie);
       const ROT = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', boleto: 'Boleto', prazo: 'A prazo', outros: 'Outros' };
-      return h('div', {},
-        h('div', { class: 'kpis' },
+      return [
+        faixaKpis('seis',
           kpi('Vendas no período', moeda(v.total), variacao(v.total, v.anterior.total)),
           kpi('Quantidade de vendas', String(v.qtd), variacao(v.qtd, v.anterior.qtd)),
           kpi('Ticket médio', moeda(v.ticket), 'Valor médio por venda'),
-          kpi('Lucro bruto', moeda(v.lucro), v.total ? `Margem de ${(v.lucro / v.total * 100).toFixed(0)}%` : '')),
-        h('div', { class: 'kpis' },
+          kpi('Lucro bruto', moeda(v.lucro), v.total ? `Margem de ${(v.lucro / v.total * 100).toFixed(0)}%` : ''),
           kpi('Recebido no período', moeda(r.recebido), variacao(r.recebido, r.anterior)),
-          kpi('A receber (em aberto)', moeda(r.aberto.aberto), `${r.aberto.qtd} lançamentos`),
-          kpi('Vencido', moeda(r.aberto.vencido), `${r.aberto.qtd_vencido} em atraso`, Number(r.aberto.vencido) ? 'neg' : ''),
-          kpi('Vence em 30 dias', moeda(r.aberto.vence30), `${moeda(r.aberto.vence7)} nos próximos 7 dias`)),
-        h('div', { class: 'grade-2 larga' },
+          kpi('Vencido a receber', moeda(r.aberto.vencido), `${r.aberto.qtd_vencido} em atraso · ${moeda(r.aberto.vence30)} a vencer`, Number(r.aberto.vencido) ? 'neg' : '')),
+        corpoGrade('',
           bloco('Vendas e recebimentos', graficoColunas({ rotulos: sv.rotulos, mes, series: [{ nome: 'Vendido', cor: 'c-venda', valores: sv.valores[0] }, { nome: 'Recebido', cor: 'c-receb', valores: sv.valores[1] }] })),
-          bloco('Como os clientes pagam', listaBarras(v.por_forma.map(x => ({ rotulo: `${ROT[x.forma] || x.forma} · ${x.qtd} ${x.qtd === 1 ? 'venda' : 'vendas'}`, valor: x.total })))),
-        ),
-        h('div', { class: 'grade-2' },
-          bloco('Produtos que mais vendem', listaBarras(v.top_produtos.map(p => ({ rotulo: `${p.nome} · ${qtd(p.qtd)} ${p.unidade} · lucro ${moeda(p.lucro)}`, valor: p.receita })))),
-          bloco('Melhores clientes', listaBarras(v.top_clientes.map(c => ({ rotulo: `${c.nome} · ${c.qtd} ${c.qtd === 1 ? 'compra' : 'compras'}`, valor: c.total })), { cor: 'c-receb' }))),
-        h('div', { class: 'grade-2' },
-          bloco('Contas a receber — por atraso', h('div', {}, faixas(r.aberto, [['A vencer (30 dias)', 'vence30'], ['Até 30 dias', 'atraso30'], ['31 a 60 dias', 'atraso60'], ['Mais de 60', 'atraso90']]),
-            listaBarras(r.devedores.map(x => ({ rotulo: x.nome, valor: x.total })), { cor: 'c-aviso', vazioTexto: 'Nada a receber.' }))),
-          bloco('Próximos recebimentos', listaVencimentos(r.proximos, 'receber'), h('button', { class: 'btn-link', onclick: () => ir('receber') }, 'Abrir contas a receber'))));
+          h('div', { class: 'empilha' },
+            bloco('Como os clientes pagam', listaBarras(v.por_forma.map(x => ({ rotulo: `${ROT[x.forma] || x.forma} · ${x.qtd}`, valor: x.total })))),
+            bloco('Produtos que mais vendem', listaBarras(v.top_produtos.map(p => ({ rotulo: `${p.nome} · ${qtd(p.qtd)} ${p.unidade}`, valor: p.receita }))))),
+          h('div', { class: 'empilha' },
+            bloco('Melhores clientes', listaBarras(v.top_clientes.map(c => ({ rotulo: `${c.nome} · ${c.qtd}`, valor: c.total })), { cor: 'c-receb' })),
+            bloco('Próximos recebimentos', h('div', {}, listaVencimentos(r.proximos, 'receber')), h('button', { class: 'btn-link', onclick: () => ir('receber') }, 'Abrir'))))
+      ];
     }
 
     function abaDespesas(d, mes) {
       const p = d.desp;
       const sd = serieCompleta(d.periodo.de, d.periodo.ate, mes, p.serie);
-      return h('div', {},
-        h('div', { class: 'kpis' },
+      return [
+        faixaKpis('seis',
           kpi('Despesas pagas', moeda(p.pago), variacao(p.pago, p.anterior, true), 'neg'),
-          kpi('Compras de estoque', moeda(p.compras_total), `${p.compras_qtd} ${p.compras_qtd === 1 ? 'compra' : 'compras'} no período`),
+          kpi('Compras de estoque', moeda(p.compras_total), `${p.compras_qtd} ${p.compras_qtd === 1 ? 'compra' : 'compras'}`),
           kpi('Despesas do negócio', moeda(p.operacionais), 'Sem compras de estoque'),
-          kpi('Ainda vence no período', moeda(p.vencendo_periodo), 'Contas em aberto com vencimento no período')),
-        h('div', { class: 'kpis' },
           kpi('A pagar (em aberto)', moeda(p.aberto.aberto), `${p.aberto.qtd} lançamentos`),
           kpi('Vencido', moeda(p.aberto.vencido), `${p.aberto.qtd_vencido} em atraso`, Number(p.aberto.vencido) ? 'neg' : ''),
-          kpi('Vence em 7 dias', moeda(p.aberto.vence7)),
-          kpi('Vence em 30 dias', moeda(p.aberto.vence30))),
-        h('div', { class: 'grade-2 larga' },
+          kpi('Vence em 7 dias', moeda(p.aberto.vence7), `${moeda(p.aberto.vence30)} em 30 dias`)),
+        corpoGrade('',
           bloco('Despesas pagas ao longo do período', graficoColunas({ rotulos: sd.rotulos, mes, series: [{ nome: 'Despesas pagas', cor: 'c-desp', valores: sd.valores[0] }] })),
-          bloco('Despesas por categoria', listaBarras(p.por_categoria.map(c => ({ rotulo: `${c.categoria} · ${c.qtd}`, valor: c.total })), { cor: 'c-desp', vazioTexto: 'Nenhuma despesa paga no período.' }))),
-        h('div', { class: 'grade-2' },
-          bloco('Maiores fornecedores (compras)', listaBarras(p.fornecedores.map(x => ({ rotulo: `${x.nome} · ${x.qtd} ${x.qtd === 1 ? 'compra' : 'compras'}`, valor: x.total })), { cor: 'c-aviso', vazioTexto: 'Nenhuma compra no período.' })),
-          bloco('Próximos pagamentos', h('div', {}, faixas(p.aberto, [['A vencer (30 dias)', 'vence30'], ['Até 30 dias de atraso', 'atraso30'], ['31 a 60 dias', 'atraso60'], ['Mais de 60', 'atraso90']]), listaVencimentos(p.proximos, 'pagar')),
-            h('button', { class: 'btn-link', onclick: () => ir('pagar') }, 'Abrir contas a pagar'))));
+          bloco('Despesas por categoria', listaBarras(p.por_categoria.map(c => ({ rotulo: `${c.categoria} · ${c.qtd}`, valor: c.total })), { cor: 'c-desp', vazioTexto: 'Nenhuma despesa paga no período.' })),
+          h('div', { class: 'empilha' },
+            bloco('Maiores fornecedores', listaBarras(p.fornecedores.map(x => ({ rotulo: `${x.nome} · ${x.qtd}`, valor: x.total })), { cor: 'c-aviso', vazioTexto: 'Nenhuma compra no período.' })),
+            bloco('Próximos pagamentos', h('div', {}, listaVencimentos(p.proximos, 'pagar')), h('button', { class: 'btn-link', onclick: () => ir('pagar') }, 'Abrir'))))
+      ];
     }
 
     pintarAtalhos(); pintarAbas();
     raiz.append(
       cabecalho('Dashboard', 'Como o seu negócio está indo: vendas, dinheiro que entra e despesas.'),
-      h('div', { class: 'periodo' }, atalhos, campo('De', de), campo('Até', ate)),
-      h('div', { style: 'margin-bottom:14px' }, abas), corpo);
+      h('div', { class: 'dash-topo' }, abas, atalhos, campo('De', de), campo('Até', ate), periodoEl),
+      h('div', { style: 'flex:1;min-height:0;display:flex;flex-direction:column;margin-top:10px' }, corpo));
+    raiz.refrescar = carregar;
     await carregar();
   }
 };

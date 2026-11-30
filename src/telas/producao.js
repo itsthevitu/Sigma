@@ -2,8 +2,8 @@ Telas.producao = {
   titulo: 'Produzir',
   async montar(raiz) {
     const f = { de: inicioMesISO(), ate: hojeISO() };
-    const todos = await chamar('produtos:listar', { apenasAtivos: true, tipo: 'produto_acabado' });
-    const lista = h('div', {}, carregando());
+    let todos = await chamar('produtos:listar', { apenasAtivos: true, tipo: 'produto_acabado' });
+    const lista = h('div', { class: 'lista-flex' }, carregando());
 
     // ---- formulário + simulação
     const sel = seletorProduto(todos);
@@ -89,6 +89,7 @@ Telas.producao = {
       h('h2', { style: 'font-size:15px;margin-bottom:10px' }, 'Histórico'),
       h('div', { class: 'filtros' }, campo('De', de), campo('Até', ate)),
       lista);
+    raiz.refrescar = async () => { todos = await chamar('produtos:listar', { apenasAtivos: true, tipo: 'produto_acabado' }); sel.atualizar(todos); simular(); await carregar(); };
     await carregar();
   }
 };

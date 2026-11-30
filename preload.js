@@ -21,7 +21,10 @@ contextBridge.exposeInMainWorld('sigma', {
   info: () => ipcRenderer.invoke('app:info'),
   verificarAtualizacao: () => ipcRenderer.invoke('atualizacao:verificar'),
   exportarCSV: (nome, conteudo) => ipcRenderer.invoke('exportar:csv', nome, conteudo),
-  exportarPDF: (nome, html) => ipcRenderer.invoke('exportar:pdf', nome, html),
+  exportarPDF: (nome, html, opc) => ipcRenderer.invoke('exportar:pdf', nome, html, opc),
+  imprimirHtml: (html, opc) => ipcRenderer.invoke('imprimir:html', html, opc),
+  escolherPasta: () => ipcRenderer.invoke('dialogo:pasta'),
+  login: { salvar: (u, s) => ipcRenderer.invoke('login:salvar', u, s), ler: () => ipcRenderer.invoke('login:ler'), limpar: () => ipcRenderer.invoke('login:limpar') },
   escolherBackup: () => ipcRenderer.invoke('backup:escolher-arquivo'),
   mostrarArquivo: caminho => ipcRenderer.send('arquivo:mostrar', caminho)
 });
