@@ -1,7 +1,7 @@
 {
   "name": "sigma",
   "productName": "Sigma",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "Sigma - sistema de gestão",
   "main": "main.js",
   "dependencies": {
@@ -50,6 +50,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/SEU-USUARIO/SEU-REPOSITORIO.git"
+    "url": "https://github.com/itsthevitu/Sigma.git"
   }
 }

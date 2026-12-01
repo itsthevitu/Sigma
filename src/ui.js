@@ -406,6 +406,7 @@ function salvarCores(c) {
 }
 // Aplica as cores escolhidas por cima do tema (claro/escuro)
 function aplicarCores() {
+  aplicarCoresLogo();
   const st = document.documentElement.style, c = lerCores();
   const vars = ['--prim', '--prim-h', '--prim-texto', '--chrome', '--chrome-2', '--chrome-texto', '--chrome-suave'];
   vars.forEach(v => st.removeProperty(v));
@@ -479,4 +480,67 @@ function mascara(input, tipo) {
   if (DICAS_MASCARA[tipo] && !input.placeholder) input.placeholder = DICAS_MASCARA[tipo];
   input.setAttribute('inputmode', tipo === 'uf' ? 'text' : 'numeric');
   return input;
+}
+
+
+// ---------------------------------------------------------------- logo do Sigma (desenhada em SVG: dá para mudar as cores)
+const SVG_SIGMA = '<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="24" y="24" width="976" height="976" rx="230"/><path d="M742 372 Q742 265 700 265 L325 265 L545 512 L325 759 L700 759 Q742 759 742 652" fill="none" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const logoSigma = (px = 32) => h('span', { class: 'logo-sigma', style: `width:${px}px;height:${px}px`, html: SVG_SIGMA });
+
+// cores do logo: fundo vazio = acompanha a cor do menu
+const CORES_LOGO_PADRAO = { fundo: '', simbolo: '#ffffff' };
+const CORES_LOGO_PRONTAS = [['Padrão', '', '#ffffff'], ['Dourado', '', '#f5c542'], ['Rosa', '#db2777', '#ffffff'], ['Azul', '#2563eb', '#ffffff'], ['Branco', '#ffffff', '#0f6f6a'], ['Preto', '#111827', '#ffffff']];
+function lerCoresLogo() { try { return JSON.parse(localStorage.getItem('sigma_logo')) || null; } catch (_) { return null; } }
+function salvarCoresLogo(c) {
+  try { c ? localStorage.setItem('sigma_logo', JSON.stringify(c)) : localStorage.removeItem('sigma_logo'); } catch (_) {}
+  aplicarCoresLogo();
+}
+function aplicarCoresLogo() {
+  const st = document.documentElement.style, c = lerCoresLogo();
+  st.removeProperty('--logo-fundo'); st.removeProperty('--logo-simbolo');
+  if (!c) return;
+  if (c.fundo) st.setProperty('--logo-fundo', c.fundo);
+  if (c.simbolo) st.setProperty('--logo-simbolo', c.simbolo);
+}
+
+// ---------------------------------------------------------------- logo da empresa
+function logoEmpresaSrc(local) {
+  const c = Estado.config || Estado.publica || {};
+  return c.empresa_logo && String(c.logo_locais || '').split(',').includes(local) ? c.empresa_logo : null;
+}
+function logoEmpresa(local, altura = 40) {
+  const src = logoEmpresaSrc(local);
+  return src ? h('img', { class: 'logo-empresa', src, alt: 'Logo da empresa', style: `max-height:${altura}px` }) : null;
+}
+// lê a imagem escolhida e reduz para caber no sistema (guardada junto com os dados)
+function imagemParaLogo(arquivo, maxW = 420, maxH = 220) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\//.test(arquivo.type)) return reject(new Error('Escolha um arquivo de imagem (PNG ou JPG).'));
+    const leitor = new FileReader();
+    leitor.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    leitor.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagem inválida.'));
+      img.onload = () => {
+        const k = Math.min(1, maxW / img.width, maxH / img.height), w = Math.max(1, Math.round(img.width * k)), hh = Math.max(1, Math.round(img.height * k));
+        const c = document.createElement('canvas'); c.width = w; c.height = hh;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, hh);
+        let url = c.toDataURL('image/png');
+        if (url.length > 400000) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, hh); g.drawImage(img, 0, 0, w, hh); url = c.toDataURL('image/jpeg', 0.85); }
+        url.length > 550000 ? reject(new Error('Imagem muito grande. Use uma imagem menor.')) : resolve(url);
+      };
+      img.src = leitor.result;
+    };
+    leitor.readAsDataURL(arquivo);
+  });
+}
+
+// valor curto para rótulos de gráfico: R$ 850 · R$ 12,8 mil · R$ 1,2 mi
+function moedaCurta(n) {
+  const v = Number(n || 0), a = Math.abs(v);
+  const f = (x, suf) => `R$ ${x.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}${suf}`;
+  if (a >= 1e6) return f(v / 1e6, ' mi');
+  if (a >= 1e4) return f(v / 1e3, ' mil');
+  if (a >= 1e3) return `R$ ${Math.round(v).toLocaleString('pt-BR')}`;
+  return `R$ ${v.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`;
 }

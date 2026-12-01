@@ -110,7 +110,7 @@ const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS configuracoes (
     chave VARCHAR(40) PRIMARY KEY,
-    valor VARCHAR(500) NULL
+    valor MEDIUMTEXT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS parceiros (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -349,6 +349,7 @@ async function conectar() {
       await pool.query('SELECT 1');
       for (const sql of SCHEMA) await pool.query(sql + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
       await migrar(s => pool.query(s));
+      try { await pool.query('ALTER TABLE configuracoes MODIFY valor MEDIUMTEXT NULL'); } catch (_) {} // bancos antigos: espaço para a logo da empresa
     }
     ultimoErro = null;
   } catch (e) {

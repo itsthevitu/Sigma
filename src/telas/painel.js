@@ -44,7 +44,8 @@ Telas.painel = {
     const grafico = h('section', { class: 'bloco' },
       h('header', {}, h('h2', {}, 'Vendas nos últimos 7 dias'), h('span', { class: 'suave', style: 'margin-left:auto' }, moeda(valores.reduce((a, b) => a + b, 0)))),
       h('div', { class: 'barras' }, dias.map((dt, i) => h('div', { class: 'b', title: moeda(valores[i]) },
-        h('i', { style: `height:${Math.max(2, valores[i] / max * 78)}px` }),
+        valores[i] ? h('em', {}, moedaCurta(valores[i])) : null,
+        h('i', { style: `height:${Math.max(2, valores[i] / max * 70)}px` }),
         h('span', {}, dt.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''))))));
 
     const ultimas = h('section', { class: 'bloco' },
@@ -94,8 +95,11 @@ Telas.painel = {
       passos.map(([t, dica, feito, acao], i) => h('button', { type: 'button', class: 'p' + (feito ? ' feito' : ''), title: dica, onclick: acao },
         h('span', { class: 'passo' + (feito ? ' feito' : '') }, feito ? '✓' : String(i + 1)), t))) : null;
 
+    const cabecInicio = cabecalho(`Olá, ${(Estado.usuario.nome || '').split(' ')[0]}!`, diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1));
+    const logoInicio = logoEmpresa('inicio', 46);
+    if (logoInicio) cabecInicio.prepend(h('div', { class: 'logo-inicio' }, logoInicio));
     raiz.append(
-      cabecalho(`Olá, ${(Estado.usuario.nome || '').split(' ')[0]}!`, diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1)),
+      cabecInicio,
       h('h2', { class: 'titulo-secao' }, 'O que você quer fazer?'), atalhos, comeco, livro,
       h('div', { class: 'grade-painel' }, h('div', { class: 'coluna' }, baixo, contas), h('div', { class: 'coluna', style: 'grid-template-rows:minmax(0,1fr)' }, blocoEntregas), h('div', { class: 'coluna' }, grafico, ultimas)));
   }

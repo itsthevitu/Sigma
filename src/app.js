@@ -68,7 +68,7 @@ function mostrar(qual) {
   if (alvo[qual]) animar(alvo[qual].firstElementChild || alvo[qual]);
 }
 
-const marca = sub => h('div', { class: 'marca' }, h('img', { src: '../assets/logo.png', alt: '' }), h('div', {}, h('h1', {}, 'Sigma'), h('p', { class: 'suave' }, sub)));
+const marca = sub => h('div', { class: 'marca' }, logoSigma(40), h('div', {}, h('h1', {}, 'Sigma'), h('p', { class: 'suave' }, sub)));
 const passos = (n, total) => h('div', { class: 'passos-entrada' }, Array.from({ length: total }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
 
 // Onde os dados ficam: neste computador (arquivo) ou em um banco de dados MySQL
@@ -112,6 +112,7 @@ async function aposConexao() { telaLogin(); }
 // ---- tela 1: login
 async function telaLogin() {
   mostrar('login');
+  try { Estado.publica = await chamar('config:publica'); } catch (_) { Estado.publica = null; }
   const erro = h('p', { class: 'msg-erro', role: 'alert' });
   const salvo = await window.sigma.login.ler().catch(() => null);
   const u = entrada('text', { required: true, value: salvo ? salvo.usuario : '', autocomplete: 'username' });
@@ -129,6 +130,7 @@ async function telaLogin() {
         iniciarApp();
       } catch (err) { erro.textContent = err.message; btn.disabled = false; }
     } },
+      logoEmpresa('login', 64) ? h('div', { class: 'logo-login' }, logoEmpresa('login', 64), Estado.publica && Estado.publica.empresa ? h('b', {}, Estado.publica.empresa) : null) : null,
       marca('Entre para continuar'), campo('Usuário', u), campo('Senha', s),
       h('label', { class: 'check-login' }, lembrar, 'Salvar login neste computador'),
       btn, erro,
@@ -217,6 +219,8 @@ async function carregarConfig() { Estado.config = await chamar('config:ler'); }
 function montarMenu() {
   const menu = $('#menu');
   menu.replaceChildren();
+  const lm = logoEmpresa('menu', 46);
+  if (lm) menu.append(h('div', { class: 'menu-logo' }, lm));
   MENU.forEach(g => {
     const itens = g.itens.filter(i => (!i[3] || ehAdmin()) && (!i[4] || usaProducao()));
     if (!itens.length) return;
@@ -290,6 +294,7 @@ async function sair() {
 
 // ---------------------------------------------------------------- início
 (async function iniciar() {
+  $('#tbLogo').replaceChildren(logoSigma(20));
   iniciarTema();
   iniciarBarraTitulo();
   iniciarAtualizacao();

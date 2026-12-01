@@ -15,8 +15,12 @@ function serieCompleta(de, ate, mes, ...series) {
 // gráfico de colunas (uma ou duas séries)
 function graficoColunas({ rotulos, series, mes }) {
   const max = Math.max(1, ...series.flatMap(s => s.valores));
+  const vertical = rotulos.length * series.length > 14; // muitas colunas: o valor fica em pé, ao lado de cada barra
+  const topo = vertical ? 66 : 82;
   const cols = rotulos.map((r, i) => h('div', { class: 'col', title: `${_fmtDia(r, mes)}\n` + series.map(s => `${s.nome}: ${moeda(s.valores[i])}`).join('\n') },
-    series.map(s => h('i', { class: s.cor, style: `height:${s.valores[i] ? Math.max(2, s.valores[i] / max * 100) : 0}%` }))));
+    series.map(s => h('div', { class: 'bar' },
+      s.valores[i] ? h('em', { class: vertical ? 'v' : '' }, moedaCurta(s.valores[i])) : null,
+      h('i', { class: s.cor, style: `height:${s.valores[i] ? Math.max(2, s.valores[i] / max * topo) : 0}%` })))));
   const passo = Math.max(1, Math.ceil(rotulos.length / 8));
   return h('div', { class: 'graf-raiz' },
     series.length > 1 ? h('div', { class: 'legenda' }, series.map(s => h('span', {}, h('i', { class: s.cor }), s.nome))) : null,

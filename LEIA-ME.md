@@ -44,3 +44,8 @@ Configurações → *Dados e backup* → **Exportar backup em .DBF**: gera um ar
 - **Balanço** (menu Estoque): começa zerado; informe produto por produto a quantidade que tem hoje e o custo, e salve no final. Só os produtos da lista são ajustados.
 - **Códigos automáticos** começam em 01. Na venda, no balanço e nas buscas, digitar `1` e Enter acha o produto `01`.
 - **Entregas:** vendas com data de entrega perguntam se já foram pagas. Se não, entram em Contas a receber (vencimento na entrega) e aparecem em "Entregas a fazer" na tela inicial até serem marcadas como entregues.
+
+## Logo
+- **Logo da empresa:** Configurações → *Empresa e impressão* → *Logo da empresa*. Escolha a imagem e marque onde aparece: tela de login, topo do menu, tela inicial e comprovante de venda.
+- **Logo do Sigma:** Configurações → *Aparência* → *Logo do Sigma*: cor do Σ e do fundo (o ícone do programa no Windows não muda).
+- Nos gráficos de colunas do dashboard e da tela inicial o valor aparece ao lado de cada barra.

@@ -83,6 +83,31 @@ Telas.config = {
         else { const c = await window.sigma.exportarPDF('modelo_de_teste.pdf', html, opc); if (c) { toast('PDF de teste salvo.', 'ok'); window.sigma.mostrarArquivo(c); } }
       } finally { Estado.config = antes; }
     });
+    // logo da empresa: escolha a imagem e onde ela aparece
+    const logo = { src: cfg.empresa_logo || '' };
+    const locaisAtivos = new Set(String(cfg.logo_locais || '').split(',').filter(Boolean));
+    const LOCAIS_LOGO = [['login', 'Tela de login'], ['menu', 'Topo do menu lateral'], ['inicio', 'Tela inicial'], ['comprovante', 'Comprovante de venda (A4 e cupom)']];
+    const prevLogo = h('div', { class: 'logo-prev' });
+    const pintarLogo = () => prevLogo.replaceChildren(logo.src ? h('img', { src: logo.src, alt: 'Logo', style: 'max-height:76px;max-width:100%;object-fit:contain' }) : h('span', { class: 'suave' }, 'Nenhuma logo escolhida'));
+    const arquivoLogo = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+    arquivoLogo.addEventListener('change', async () => {
+      const f = arquivoLogo.files[0];
+      if (!f) return;
+      try { logo.src = await imagemParaLogo(f); pintarLogo(); } catch (e) { falha(e); }
+      arquivoLogo.value = '';
+    });
+    pintarLogo();
+    const checksLogo = LOCAIS_LOGO.map(([id, t]) => { const c = entrada('checkbox'); c.checked = locaisAtivos.has(id); return { id, t, c }; });
+    const secaoLogo = secao('Logo da empresa', h('p', { class: 'suave' }, 'Use PNG ou JPG (de preferência com fundo transparente). Marque onde ela deve aparecer.'), prevLogo, arquivoLogo,
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { type: 'button', class: 'btn sec', onclick: () => arquivoLogo.click() }, 'Escolher imagem…'),
+        h('button', { type: 'button', class: 'btn sec', onclick: () => { logo.src = ''; pintarLogo(); } }, 'Remover logo')),
+      h('div', { style: 'display:grid;gap:6px' }, checksLogo.map(({ t, c }) => h('label', { class: 'marcar' }, c, t))),
+      h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, async () => {
+        await salvarCfg({ empresa_logo: logo.src, logo_locais: checksLogo.filter(x => x.c.checked).map(x => x.id).join(',') }, logo.src ? 'Logo salva.' : 'Logo removida.');
+        montarMenu();
+      }) }, 'Salvar logo')));
+
     const empresaAba = ehAdmin() ? [
       secao('Dados da empresa (saem no comprovante)', campo('Nome da empresa', emp.empresa), campo('CNPJ / CPF', emp.empresa_doc), campo('Telefone / WhatsApp', emp.empresa_tel), campo('Endereço', emp.empresa_end), campo('Mensagem no rodapé', emp.empresa_msg),
         h('div', {}, h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, () => salvarCfg(Object.fromEntries(Object.entries(emp).map(([k, el]) => [k, el.value])), 'Dados da empresa salvos.')) }, 'Salvar dados da empresa'))),
@@ -90,8 +115,10 @@ Telas.config = {
         campo('Modelo padrão', modelo, 'A4 completo para impressora comum; cupom para impressora térmica (80 ou 58 mm).'),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
           h('button', { class: 'btn', onclick: e => rodar(e.currentTarget, () => salvarCfg({ modelo_impressao: modelo.value }, 'Modelo salvo.')) }, 'Salvar modelo'),
-          h('button', { class: 'btn sec', onclick: () => testar('imprimir') }, 'Imprimir teste'), h('button', { class: 'btn sec', onclick: () => testar('pdf') }, 'Salvar PDF de teste')))
+          h('button', { class: 'btn sec', onclick: () => testar('imprimir') }, 'Imprimir teste'), h('button', { class: 'btn sec', onclick: () => testar('pdf') }, 'Salvar PDF de teste'))),
+      secaoLogo
     ] : [h('p', { class: 'suave' }, 'Somente o administrador pode alterar estes dados.')];
+    if (ehAdmin()) empresaAba[0].classList.add('alta');
 
     // ---- Negócio (ramo)
     const produz = entrada('checkbox'); produz.checked = usaProducao();
@@ -106,12 +133,24 @@ Telas.config = {
     const dest = entrada('color', { value: cor.destaque }), menuCor = entrada('color', { value: cor.menu });
     const aplicar = () => salvarCores({ destaque: dest.value, menu: menuCor.value });
     dest.addEventListener('input', aplicar); menuCor.addEventListener('input', aplicar);
+    const lc = lerCoresLogo() || CORES_LOGO_PADRAO;
+    const menuAtual = (lerCores() || CORES_PADRAO).menu;
+    const segueMenu = entrada('checkbox'); segueMenu.checked = !lc.fundo;
+    const logoFundo = entrada('color', { value: lc.fundo || menuAtual }), logoSimbolo = entrada('color', { value: lc.simbolo || '#ffffff' });
+    const aplicarLogo = () => salvarCoresLogo({ fundo: segueMenu.checked ? '' : logoFundo.value, simbolo: logoSimbolo.value });
+    [logoFundo, logoSimbolo].forEach(i => i.addEventListener('input', () => { if (i === logoFundo) segueMenu.checked = false; aplicarLogo(); }));
+    segueMenu.addEventListener('change', aplicarLogo);
+    const secaoLogoSigma = secao('Logo do Sigma', h('p', { class: 'suave' }, 'Mude as cores do logo que aparece na barra de título e na tela de entrada. (O ícone do programa no Windows não muda.)'),
+      h('div', { style: 'display:flex;align-items:center;gap:14px' }, h('div', { style: 'background:var(--chrome);padding:10px;border-radius:10px' }, logoSigma(60)), h('div', { class: 'cores-prontas' }, CORES_LOGO_PRONTAS.map(([nome, f, sm]) => h('button', { type: 'button', class: 'cor-pronta', title: nome, 'aria-label': nome,
+        style: `background:linear-gradient(135deg, ${f || menuAtual} 50%, ${sm} 50%)`, onclick: () => { segueMenu.checked = !f; if (f) logoFundo.value = f; logoSimbolo.value = sm; aplicarLogo(); } })))),
+      h('div', { class: 'linha-campos', style: 'grid-template-columns: auto auto 1fr' }, campo('Cor do Σ', logoSimbolo), campo('Cor do fundo', logoFundo), h('label', { class: 'marcar', style: 'align-self:center' }, segueMenu, 'Fundo igual ao do menu')),
+      h('div', {}, h('button', { class: 'btn sec', onclick: () => { salvarCoresLogo(null); segueMenu.checked = true; logoSimbolo.value = '#ffffff'; logoFundo.value = menuAtual; } }, 'Cores originais do logo')));
     const aparencia = [secao('Cores do sistema', h('p', { class: 'suave' }, 'Escolha um conjunto pronto ou monte o seu. A mudança aparece na hora e fica guardada neste computador.'),
       h('div', { class: 'cores-prontas' }, CORES_PRONTAS.map(([nome, d, m]) => h('button', { type: 'button', class: 'cor-pronta', title: nome, 'aria-label': nome,
         style: `background:linear-gradient(135deg, ${d} 50%, ${m} 50%)`, onclick: () => { dest.value = d; menuCor.value = m; aplicar(); } }))),
       h('div', { class: 'linha-campos', style: 'grid-template-columns: auto auto 1fr' },
         campo('Cor de destaque', dest, 'Botões e links'), campo('Cor do menu', menuCor, 'Menu e barra de título'),
-        h('div', { style: 'align-self:center' }, h('button', { class: 'btn sec', onclick: () => { salvarCores(null); dest.value = CORES_PADRAO.destaque; menuCor.value = CORES_PADRAO.menu; } }, 'Cores originais'))))];
+        h('div', { style: 'align-self:center' }, h('button', { class: 'btn sec', onclick: () => { salvarCores(null); dest.value = CORES_PADRAO.destaque; menuCor.value = CORES_PADRAO.menu; } }, 'Cores originais')))), secaoLogoSigma];
 
     // ---- Dados e backup
     const areaBackup = h('div', {});

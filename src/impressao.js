@@ -4,7 +4,7 @@ const larguraCupom = modelo => (modelo === 'cupom80' ? 80 : modelo === 'cupom58'
 
 function dadosEmpresa() {
   const c = Estado.config || {};
-  return { nome: c.empresa || 'Minha empresa', doc: c.empresa_doc || '', tel: c.empresa_tel || '', end: c.empresa_end || '', msg: c.empresa_msg || '' };
+  return { nome: c.empresa || 'Minha empresa', doc: c.empresa_doc || '', tel: c.empresa_tel || '', end: c.empresa_end || '', msg: c.empresa_msg || '', logo: logoEmpresaSrc('comprovante') || '' };
 }
 
 // reúne o que vai no comprovante, igual para os dois modelos
@@ -28,7 +28,7 @@ function htmlA4(d, e) {
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">${CSP}<title>Venda ${d.numero}</title><style>
     *{box-sizing:border-box} body{font:12px/1.45 "Segoe UI",Arial,sans-serif;color:#1b2523;margin:0;padding:6mm}
     .topo{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #1b2523;padding-bottom:10px;margin-bottom:12px}
-    .emp h1{font-size:20px;margin:0 0 2px}.emp div{color:#444}
+    .emp{display:flex;gap:12px;align-items:center}.emp img{max-height:64px;max-width:160px}.emp h1{font-size:20px;margin:0 0 2px}.emp div{color:#444}
     .doc{text-align:right}.doc b{display:block;font-size:15px}.doc span{color:#555}
     .caixa{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin-bottom:12px}.caixa div span{color:#666;display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em}
     table{width:100%;border-collapse:collapse}th{background:#eef2f1;text-align:left;padding:6px 8px;font-size:11px;border-bottom:1.5px solid #1b2523}
@@ -39,7 +39,7 @@ function htmlA4(d, e) {
     .rod{margin-top:18px;text-align:center;color:#555;font-size:11px}.cancel{color:#b0352a;font-weight:700;text-align:center;font-size:16px;margin-bottom:8px}
     </style></head><body>
     ${d.cancelada ? '<div class="cancel">VENDA CANCELADA</div>' : ''}
-    <div class="topo"><div class="emp"><h1>${esc(e.nome)}</h1>${e.doc ? `<div>CNPJ/CPF: ${esc(e.doc)}</div>` : ''}${e.end ? `<div>${esc(e.end)}</div>` : ''}${e.tel ? `<div>Tel.: ${esc(e.tel)}</div>` : ''}</div>
+    <div class="topo"><div class="emp">${e.logo ? `<img src="${e.logo}" alt="">` : ''}<div><h1>${esc(e.nome)}</h1>${e.doc ? `<div>CNPJ/CPF: ${esc(e.doc)}</div>` : ''}${e.end ? `<div>${esc(e.end)}</div>` : ''}${e.tel ? `<div>Tel.: ${esc(e.tel)}</div>` : ''}</div></div>
     <div class="doc"><b>DOCUMENTO AUXILIAR DE VENDA</b><span>Nº ${d.numero}</span><br><span>${esc(d.data)}</span></div></div>
     <div class="caixa"><div><span>Cliente</span>${esc(d.cliente)}</div><div><span>Data da venda</span>${esc(d.data)}</div>${d.entrega ? `<div><span>Data de entrega</span>${esc(d.entrega)}</div>` : ''}</div>
     <table><thead><tr><th>#</th><th>Código</th><th>Descrição</th><th class="d">Qtd.</th><th class="d">Valor unit.</th><th class="d">Subtotal</th></tr></thead><tbody>${linhas}</tbody></table>
@@ -58,10 +58,11 @@ function htmlCupom(d, e, largura) {
     *{box-sizing:border-box} html,body{margin:0;background:#fff} body{width:${largura}mm;padding:3mm ${estreito ? 2 : 3}mm 5mm;font:${estreito ? 10.5 : 12}px/1.35 "Courier New",Consolas,monospace;color:#000}
     .c{text-align:center}.n{font-weight:700}.g{font-size:${estreito ? 13 : 15}px;font-weight:700}.s{font-size:${estreito ? 9.5 : 10.5}px}
     .l{display:flex;justify-content:space-between;gap:6px}.l span:last-child{white-space:nowrap;text-align:right}
+    .lg{max-width:100%;max-height:20mm;filter:grayscale(1) contrast(1.3);margin-bottom:3px}
     hr{border:0;border-top:1px dashed #000;margin:5px 0}.it{margin-bottom:3px}.ob{white-space:pre-wrap;word-break:break-word}
     </style></head><body>
     ${d.cancelada ? '<div class="c g">*** VENDA CANCELADA ***</div><hr>' : ''}
-    <div class="c n g">${esc(e.nome)}</div>
+    ${e.logo ? `<div class="c"><img class="lg" src="${e.logo}" alt=""></div>` : ''}<div class="c n g">${esc(e.nome)}</div>
     ${e.doc ? `<div class="c s">CNPJ/CPF: ${esc(e.doc)}</div>` : ''}${e.end ? `<div class="c s">${esc(e.end)}</div>` : ''}${e.tel ? `<div class="c s">Tel.: ${esc(e.tel)}</div>` : ''}
     <hr><div class="c n">DOCUMENTO AUXILIAR DE VENDA</div><div class="c">Venda nº ${d.numero}</div>
     <hr>${lin('Data', esc(d.data))}${d.entrega ? lin('Entrega', esc(d.entrega)) : ''}<div>Cliente: ${esc(d.cliente)}</div>

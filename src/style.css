@@ -473,3 +473,25 @@ dialog.modal.estreito textarea { min-height: 46px; }
 
 .grade-painel { grid-template-columns: 1fr 1fr 1fr; }
 .item-lista .princ span { overflow-wrap: anywhere; }
+
+/* ---------- logo do Sigma (cores mudam) e logo da empresa ---------- */
+.logo-sigma { display: inline-block; line-height: 0; flex: none; }
+.logo-sigma svg { width: 100%; height: 100%; display: block; }
+.logo-sigma rect { fill: var(--logo-fundo, var(--chrome)); }
+.logo-sigma path { stroke: var(--logo-simbolo, #ffffff); }
+.tb-logo { display: inline-flex; }
+.logo-empresa { display: block; max-width: 100%; object-fit: contain; }
+.logo-login { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.logo-login b { font-size: 15px; }
+.menu-logo { background: #fff; border-radius: 8px; padding: 6px 8px; display: grid; place-items: center; margin: 2px 2px 6px; flex: none; }
+.menu-logo .logo-empresa { max-width: 100%; }
+.logo-inicio { align-self: center; margin-right: 6px; }
+.logo-inicio .logo-empresa { max-width: 160px; }
+.logo-prev { min-height: 84px; border: 1px dashed var(--borda); border-radius: var(--raio); display: grid; place-items: center; padding: 8px; background: var(--sup-2); }
+.grafico .bar { flex: 1; max-width: 30px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.grafico .bar i { width: 100%; max-width: 22px; flex: none; }
+.grafico .bar em { font-style: normal; font-size: 10px; line-height: 1.1; color: var(--suave); white-space: nowrap; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.grafico .bar em.v { writing-mode: vertical-rl; transform: rotate(180deg); margin-bottom: 3px; }
+.barras .b em { font-style: normal; font-size: 10.5px; color: var(--tinta); white-space: nowrap; }
+.cfg-grade > .alta { grid-row: span 2; }
+.logo-prev { min-height: 64px; }

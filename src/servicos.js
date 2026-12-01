@@ -132,7 +132,7 @@ async function cancelarDocumento(conn, tipo, tabela, id) {
 
 // ---------------------------------------------------------------- rotas
 const rotas = {};
-const PUBLICAS = new Set(['armazenamento:estado', 'armazenamento:definir', 'db:status', 'db:config-ler', 'db:config-salvar', 'db:testar', 'auth:situacao', 'auth:login', 'auth:primeiro-acesso']);
+const PUBLICAS = new Set(['config:publica', 'armazenamento:estado', 'armazenamento:definir', 'db:status', 'db:config-ler', 'db:config-salvar', 'db:testar', 'auth:situacao', 'auth:login', 'auth:primeiro-acesso']);
 const ADMIN = new Set(['config:salvar', 'usuarios:listar', 'usuarios:salvar', 'backup:gerar', 'backup:listar', 'backup:restaurar', 'backup:dbf',
   'compras:cancelar', 'vendas:cancelar', 'producao:cancelar', 'fin:reabrir', 'produtos:excluir', 'parceiros:excluir']);
 
@@ -174,7 +174,7 @@ rotas['armazenamento:definir'] = async (d) => {
 
 // ---- configurações do negócio (ramo etc.)
 const RAMOS_VALIDOS = ['personalizados', 'roupas', 'perfumaria', 'mercado', 'outro'];
-const PADRAO_CONFIG = { ramo: 'personalizados', usa_producao: '1', empresa: '', empresa_doc: '', empresa_tel: '', empresa_end: '', empresa_msg: 'Obrigado pela preferência!', modelo_impressao: 'a4' };
+const PADRAO_CONFIG = { ramo: 'personalizados', usa_producao: '1', empresa: '', empresa_doc: '', empresa_tel: '', empresa_end: '', empresa_msg: 'Obrigado pela preferência!', modelo_impressao: 'a4', empresa_logo: '', logo_locais: 'login,menu,inicio,comprovante' };
 async function lerConfig() {
   const c = { ...PADRAO_CONFIG };
   (await q('SELECT chave, valor FROM configuracoes')).forEach(r => { c[r.chave] = r.valor; });
@@ -190,9 +190,17 @@ async function salvarConfigObj(d) {
   if ('ramo' in d) await gravarConfig('ramo', RAMOS_VALIDOS.includes(d.ramo) ? d.ramo : 'personalizados');
   if ('usa_producao' in d) await gravarConfig('usa_producao', d.usa_producao === false || d.usa_producao === '0' || d.usa_producao === 0 ? '0' : '1');
   for (const k of ['empresa', 'empresa_doc', 'empresa_tel', 'empresa_end', 'empresa_msg']) if (k in d) await gravarConfig(k, txt(d[k], k === 'empresa_msg' ? 200 : 150));
+  if ('empresa_logo' in d) {
+    const logo = String(d.empresa_logo || '');
+    exigir(logo === '' || (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(logo) && logo.length <= 600000), 'Imagem da logo inválida ou muito grande. Use PNG ou JPG de até 400 KB.');
+    await gravarConfig('empresa_logo', logo);
+  }
+  if ('logo_locais' in d) await gravarConfig('logo_locais', String(d.logo_locais || '').split(',').filter(x => ['login', 'menu', 'inicio', 'comprovante'].includes(x)).join(','));
   if ('modelo_impressao' in d) await gravarConfig('modelo_impressao', ['a4', 'cupom80', 'cupom58'].includes(d.modelo_impressao) ? d.modelo_impressao : 'a4');
 }
 rotas['config:ler'] = async () => lerConfig();
+// aparece antes do login: só nome e logo da empresa
+rotas['config:publica'] = async () => { const c = await lerConfig(); return { empresa: c.empresa, empresa_logo: c.empresa_logo, logo_locais: c.logo_locais }; };
 rotas['config:salvar'] = async (d) => { await salvarConfigObj(d); return lerConfig(); };
 
 // ---- autenticação
