@@ -277,10 +277,10 @@ rotas['produtos:salvar'] = async (d) => {
     const [r] = await conn.query('INSERT INTO produtos (codigo, nome, tipo, unidade, custo_medio, preco_venda, estoque_minimo, extras, ativo) VALUES (?,?,?,?,?,?,?,?,?)',
       [txt(d.codigo, 40) || `tmp-${Date.now()}`, nome, tipo, unidade, custo, preco, minimo, extras, ativo]);
     let codigoFinal = txt(d.codigo, 40);
-    if (!codigoFinal) { // código automático: só números (0001, 0002…)
+    if (!codigoFinal) { // código automático: só números (01, 02…)
       let n = r.insertId;
       for (;;) {
-        codigoFinal = String(n).padStart(4, '0');
+        codigoFinal = String(n).padStart(2, '0');
         const [ex] = await conn.query('SELECT id FROM produtos WHERE codigo = ? AND id <> ?', [codigoFinal, r.insertId]);
         if (!ex.length) break;
         n++;
@@ -512,9 +512,11 @@ rotas['vendas:salvar'] = async (d) => {
     const soma = r2(pags.reduce((s, p) => s + p.valor, 0));
     exigir(Math.abs(soma - total) < 0.005, `A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao total da venda (${brl(total)}).`);
     exigir(!pags.some(p => p.forma === 'prazo') || d.cliente_id, 'Venda a prazo exige um cliente.');
+    const naoPago = d.pago === false && !!entrega; // entrega marcada e ainda não paga: vai para contas a receber
+    exigir(!naoPago || d.cliente_id, 'Venda ainda não paga precisa de um cliente. Escolha ou cadastre um cliente.');
     const formaVenda = pags.length > 1 ? 'misto' : pags[0].forma;
-    const colunas = ['cliente_id', 'subtotal', 'desconto', 'acrescimo', 'total', 'forma', 'obs', 'extras', 'usuario_id'];
-    const valores = [d.cliente_id || null, subtotal, desconto, acrescimo, total, formaVenda, txt(d.obs) || null, extrasJson({ ...(d.extras || {}), ...(entrega ? { entrega } : {}) }), sessao.id];
+    const colunas = ['cliente_id', 'subtotal', 'desconto', 'acrescimo', 'total', 'forma', 'obs', 'extras', 'entrega', 'usuario_id'];
+    const valores = [d.cliente_id || null, subtotal, desconto, acrescimo, total, formaVenda, txt(d.obs) || null, extrasJson(d.extras || {}), entrega, sessao.id];
     if (data !== hoje()) { colunas.push('criado_em'); valores.push(`${data} 12:00:00`); }
     const [r] = await conn.query(`INSERT INTO vendas (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(',')})`, valores);
     const negativos = [];
@@ -527,17 +529,36 @@ rotas['vendas:salvar'] = async (d) => {
     }
     for (const p of pags) {
       let detalhe = null;
+      const aReceber = naoPago && p.forma !== 'prazo';
+      if (aReceber) detalhe = 'a receber (ainda não pago)';
       if (p.forma === 'prazo') {
         const n = Math.max(1, parseInt(p.parcelas, 10) || 1);
         detalhe = `${num(p.entrada) > 0 ? `entrada ${brl(num(p.entrada))}; ` : ''}${n}x${['dinheiro', 'pix', 'cartao', 'boleto'].includes(p.forma_futura) ? `; depois em ${p.forma_futura}` : ''}`;
       }
       await conn.query('INSERT INTO venda_pagamentos (venda_id, forma, valor, detalhe) VALUES (?,?,?,?)', [r.insertId, p.forma, p.valor, detalhe]);
-      await criarLancamentos(conn, { tipo: 'receber', descricao: pags.length > 1 ? `Venda #${r.insertId} (${p.forma})` : `Venda #${r.insertId}`, valor: p.valor, forma: p.forma,
-        vencimento: p.vencimento, parcelas: p.parcelas, parceiro_id: d.cliente_id, doc_tipo: 'venda', doc_id: r.insertId, categoria: 'Vendas', data,
-        entrada: p.entrada, forma_entrada: p.forma_entrada, forma_futura: p.forma_futura });
+      await criarLancamentos(conn, { tipo: 'receber', descricao: pags.length > 1 ? `Venda #${r.insertId} (${p.forma})` : `Venda #${r.insertId}`, valor: p.valor,
+        forma: aReceber ? 'prazo' : p.forma, vencimento: aReceber ? entrega : p.vencimento, parcelas: aReceber ? 1 : p.parcelas,
+        parceiro_id: d.cliente_id, doc_tipo: 'venda', doc_id: r.insertId, categoria: 'Vendas', data,
+        entrada: aReceber ? 0 : p.entrada, forma_entrada: p.forma_entrada, forma_futura: aReceber ? p.forma : p.forma_futura });
     }
     return { id: r.insertId, total, negativos };
   });
+};
+// entregas a fazer (vendas com data de entrega ainda não entregues)
+rotas['vendas:entregas'] = async () => {
+  const v = await q(`SELECT v.id, v.entrega, v.total, v.obs, c.nome AS cliente FROM vendas v LEFT JOIN parceiros c ON c.id = v.cliente_id
+                     WHERE v.status = 'ativa' AND v.entregue = 0 AND v.entrega IS NOT NULL ORDER BY v.entrega, v.id LIMIT 40`);
+  if (!v.length) return [];
+  const ids = v.map(x => x.id);
+  const itens = await q('SELECT i.venda_id, p.nome, i.quantidade, p.unidade FROM venda_itens i JOIN produtos p ON p.id = i.produto_id WHERE i.venda_id IN (?)', [ids]);
+  const abertos = await q("SELECT doc_id, SUM(valor) AS total FROM lancamentos WHERE doc_tipo = 'venda' AND status = 'aberto' AND doc_id IN (?) GROUP BY doc_id", [ids]);
+  return v.map(x => ({ ...x, itens: itens.filter(i => i.venda_id === x.id).map(i => ({ nome: i.nome, quantidade: Number(i.quantidade), unidade: i.unidade })),
+    a_receber: Number((abertos.find(a => a.doc_id === x.id) || {}).total || 0) }));
+};
+rotas['vendas:entregar'] = async (d) => {
+  const r = await q("UPDATE vendas SET entregue = 1 WHERE id = ? AND status = 'ativa'", [d.id]);
+  exigir(r.affectedRows, 'Venda não encontrada.');
+  return true;
 };
 rotas['vendas:cancelar'] = async (d) => tx(async conn => { await cancelarDocumento(conn, 'venda', 'vendas', d.id); return true; });
 

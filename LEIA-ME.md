@@ -39,3 +39,8 @@ Depois de registrar uma venda: **Imprimir**, **Salvar PDF** ou **Copiar para Wha
 
 ## Exportar em DBF
 Configurações → *Dados e backup* → **Exportar backup em .DBF**: gera um arquivo .dbf por tabela (as senhas não são exportadas).
+
+## Balanço, códigos e entregas
+- **Balanço** (menu Estoque): começa zerado; informe produto por produto a quantidade que tem hoje e o custo, e salve no final. Só os produtos da lista são ajustados.
+- **Códigos automáticos** começam em 01. Na venda, no balanço e nas buscas, digitar `1` e Enter acha o produto `01`.
+- **Entregas:** vendas com data de entrega perguntam se já foram pagas. Se não, entram em Contas a receber (vencimento na entrega) e aparecem em "Entregas a fazer" na tela inicial até serem marcadas como entregues.

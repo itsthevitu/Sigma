@@ -13,7 +13,7 @@ function dadosComprovante(v) {
   try { ex = JSON.parse(v.extras || '{}') || {}; } catch (_) {}
   const pags = (v.pagamentos && v.pagamentos.length ? v.pagamentos : [{ forma: v.forma, valor: v.total }]);
   return {
-    numero: v.id, data: dataHora(v.criado_em), entrega: ex.entrega ? dataBR(ex.entrega) : '', cliente: v.cliente || 'Consumidor',
+    numero: v.id, data: dataHora(v.criado_em), entrega: (v.entrega || ex.entrega) ? dataBR(v.entrega || ex.entrega) : '', cliente: v.cliente || 'Consumidor',
     itens: v.itens.map(i => ({ codigo: i.codigo, nome: i.nome, un: i.unidade, qtd: Number(i.quantidade), preco: Number(i.preco_unit), sub: Number(i.quantidade) * Number(i.preco_unit) })),
     pags: pags.map(p => ({ forma: ROTULO_FORMA[p.forma] || p.forma, valor: Number(p.valor), detalhe: p.detalhe || '' })),
     subtotal: Number(v.subtotal), desconto: Number(v.desconto), acrescimo: Number(v.acrescimo), total: Number(v.total), obs: v.obs || '', cancelada: v.status === 'cancelada'

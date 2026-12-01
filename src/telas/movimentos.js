@@ -8,8 +8,7 @@ function seletorProduto(produtos, inicial) {
   const dl = h('datalist', { id }, produtos.map(p => h('option', { value: rotuloProduto(p) })));
   const el = h('div', {}, dl, input);
   const achar = () => {
-    const t = input.value.trim().toLowerCase();
-    return mapa.get(input.value) || [...mapa.values()].find(p => String(p.codigo).toLowerCase() === t) || null;
+    return mapa.get(input.value) || buscarProduto([...mapa.values()], input.value, true);
   };
   return { el, input, produto: achar,
     // troca a lista de produtos (quando voltamos para a tela depois de cadastrar algo)

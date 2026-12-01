@@ -2,7 +2,7 @@ Telas.painel = {
   titulo: 'Início',
   cache: false,
   async montar(raiz) {
-    const d = await chamar('painel:resumo');
+    const [d, entregas] = await Promise.all([chamar('painel:resumo'), chamar('vendas:entregas')]);
     const diaSemana = new Date(d.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
     const val = t => (d.valor_estoque.find(x => x.tipo === t) || { valor: 0 }).valor;
     const rec = d.receber, pag = d.pagar;
@@ -53,6 +53,22 @@ Telas.painel = {
         h('div', { class: 'princ' }, h('b', {}, m.produto), h('span', {}, `${ROTULO_ORIGEM[m.origem] || m.origem} · ${dataHora(m.criado_em)}`)),
         h('b', { class: 'nowrap ' + (m.tipo === 'entrada' ? 'pos' : 'neg') }, `${m.tipo === 'entrada' ? '+' : '−'}${qtd(m.quantidade)} ${m.unidade}`))) : vazio('Sem movimentações ainda', 'Cadastre produtos e registre uma compra para começar.')));
 
+    // entregas a fazer: vendas com data de entrega ainda não entregues
+    const hojeS = hojeISO();
+    const blocoEntregas = h('section', { class: 'bloco' },
+      h('header', {}, h('h2', {}, 'Entregas a fazer'), h('button', { class: 'btn-link', onclick: () => ir('vendas', { lista: true }) }, 'Ver vendas')),
+      h('div', { class: 'rolagem' }, entregas.length ? entregas.map(e => {
+        const dia = String(e.entrega).slice(0, 10);
+        return h('div', { class: 'item-lista', style: 'align-items:flex-start' },
+          h('div', { class: 'princ' }, h('b', {}, `${e.cliente || 'Consumidor'} · venda #${e.id}`),
+            h('span', { style: 'display:block;white-space:normal' }, e.itens.map(i => `${qtd(i.quantidade)} ${i.unidade} ${i.nome}`).join(', ')),
+            e.obs ? h('span', { style: 'display:block;white-space:normal' }, e.obs) : null),
+          h('div', { style: 'display:grid;gap:4px;justify-items:end' },
+            dia < hojeS ? chip('Atrasada · ' + dataBR(dia), 'perigo') : dia === hojeS ? chip('Hoje', 'aviso') : chip(dataBR(dia), ''),
+            e.a_receber > 0 ? chip('A receber ' + moeda(e.a_receber), 'aviso') : chip('Pago', 'ok'),
+            h('button', { class: 'btn sec mini', onclick: () => rodar(null, async () => { await chamar('vendas:entregar', { id: e.id }); toast('Entrega marcada como feita.', 'ok'); ir('painel'); }) }, 'Entregue')));
+      }) : vazio('Nenhuma entrega pendente', 'Vendas com data de entrega aparecem aqui.')));
+
     const atalho = (ico, titulo, dica, acao, destaque) => h('button', { type: 'button', class: 'atalho' + (destaque ? ' destaque' : ''), onclick: acao },
       icone(ico), h('b', {}, titulo), h('span', {}, dica));
     const atalhos = h('div', { class: 'atalhos' },
@@ -81,6 +97,6 @@ Telas.painel = {
     raiz.append(
       cabecalho(`Olá, ${(Estado.usuario.nome || '').split(' ')[0]}!`, diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1)),
       h('h2', { class: 'titulo-secao' }, 'O que você quer fazer?'), atalhos, comeco, livro,
-      h('div', { class: 'grade-painel' }, h('div', { class: 'coluna' }, baixo, contas), h('div', { class: 'coluna' }, grafico, ultimas)));
+      h('div', { class: 'grade-painel' }, h('div', { class: 'coluna' }, baixo, contas), h('div', { class: 'coluna', style: 'grid-template-rows:minmax(0,1fr)' }, blocoEntregas), h('div', { class: 'coluna' }, grafico, ultimas)));
   }
 };

@@ -2,7 +2,7 @@
 const MENU = [
   { itens: [['painel', 'Início', 'painel'], ['dashboard', 'Dashboard', 'dashboard']] },
   { grupo: 'Dia a dia', itens: [['vendas', 'Vendas', 'venda'], ['compras', 'Compras', 'entrada']] },
-  { grupo: 'Estoque', itens: [['produtos', 'Produtos e estoque', 'caixa'], ['producao', 'Produzir', 'fabrica', false, true], ['movimentos', 'Histórico do estoque', 'setas']] },
+  { grupo: 'Estoque', itens: [['produtos', 'Produtos e estoque', 'caixa'], ['balanco', 'Balanço', 'balanco'], ['producao', 'Produzir', 'fabrica', false, true], ['movimentos', 'Histórico do estoque', 'setas']] },
   { grupo: 'Cadastros', itens: [['clientes', 'Clientes', 'pessoas'], ['fornecedores', 'Fornecedores', 'pessoas']] },
   { grupo: 'Financeiro', itens: [['receber', 'Contas a receber', 'receber'], ['pagar', 'Contas a pagar', 'pagar'], ['fluxo', 'Caixa', 'fluxo']] },
   { itens: [['relatorios', 'Relatórios', 'relatorio']] },

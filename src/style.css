@@ -466,3 +466,10 @@ input[type=color] { width: 54px; height: 34px; padding: 2px; border: 1px solid v
 .cartao-entrada .escolha { padding: 7px 11px; }
 .cartao-entrada .linha-campos > label.campo { padding-bottom: 4px; }
 .cartao-entrada .marca { margin-bottom: 0; }
+
+dialog.modal.estreito { width: min(470px, 94vw); }
+dialog.modal.estreito .modal-corpo { gap: 10px; padding-top: 6px; }
+dialog.modal.estreito textarea { min-height: 46px; }
+
+.grade-painel { grid-template-columns: 1fr 1fr 1fr; }
+.item-lista .princ span { overflow-wrap: anywhere; }

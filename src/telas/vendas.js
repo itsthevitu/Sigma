@@ -40,12 +40,7 @@ function carrinhoVenda(produtosIni, aoMudar) {
   const tituloLista = h('b', {}, 'Adicionados');
   const totalEl = h('b', {}, moeda(0));
 
-  const achar = (texto, parcial) => {
-    const t = norm(texto);
-    if (!t) return null;
-    return produtos.find(p => rotuloProduto(p) === texto) || produtos.find(p => norm(p.codigo) === t) || produtos.find(p => norm(extrasDe(p).codigo_barras) === t)
-      || (parcial ? (() => { const r = produtos.filter(p => norm(p.nome).includes(t)); return r.length === 1 ? r[0] : null; })() : null);
-  };
+  const achar = (texto, parcial) => (parcial ? buscarProduto(produtos, texto, true) : produtos.find(p => rotuloProduto(p) === texto) || null);
   function pintarOpcoes() { dl.replaceChildren(...produtos.map(p => h('option', { value: rotuloProduto(p) }))); }
 
   function escolher(p) {
@@ -109,7 +104,7 @@ function carrinhoVenda(produtosIni, aoMudar) {
   const el = h('div', { style: 'display:flex;flex-direction:column;gap:8px;min-height:0;flex:1' }, dl,
     h('div', { class: 'cart-add' },
       h('div', { class: 'linha1' }, inpProd, h('button', { type: 'button', class: 'btn sec', title: 'Mostrar todos os produtos cadastrados (tecla Alt)', onclick: () => rodar(null, abrirTodos) }, 'Todos (Alt)')),
-      h('div', { class: 'linha2' }, campo('Quantidade', inpQtd), campo('Preço unitário (R$)', inpPreco), h('button', { type: 'button', class: 'btn', style: 'height:34px;margin-bottom:12px', onclick: adicionar }, '+ Adicionar')),
+      h('div', { class: 'linha2' }, campo('Quantidade', inpQtd), campo('Preço unitário (R$)', inpPreco), h('button', { type: 'button', class: 'btn', style: 'height:34px', onclick: adicionar }, '+ Adicionar')),
       info),
     h('div', { class: 'cart-tit' }, tituloLista, h('span', { class: 'suave' }, 'Total dos itens: ', totalEl)), lista);
 
@@ -154,7 +149,7 @@ function pagamentosVenda(aoMudar) {
     linhas.forEach(l => {
       l.topo.className = 'topo' + (varias ? '' : ' unico');
       l.topo.replaceChildren(campo('Forma de pagamento', l.forma), varias ? campo('Valor (R$)', l.valor) : null,
-        varias ? h('button', { type: 'button', class: 'btn sec mini', style: 'margin-bottom:16px', title: 'Remover esta forma', 'aria-label': 'Remover', onclick: () => { linhas.splice(linhas.indexOf(l), 1); l.el.remove(); pintar(); aoMudar(); } }, '✕') : null);
+        varias ? h('button', { type: 'button', class: 'btn sec mini', style: 'height:34px', title: 'Remover esta forma', 'aria-label': 'Remover', onclick: () => { linhas.splice(linhas.indexOf(l), 1); l.el.remove(); pintar(); aoMudar(); } }, '✕') : null);
       const prazo = l.forma.value === 'prazo';
       l.extra.hidden = !prazo;
       if (prazo) l.extra.replaceChildren(campo('Será pago depois em', l.futura, 'Forma que o cliente vai usar'), campo('Parcelas', l.parcelas, 'De 30 em 30 dias'), campo('Vencimento da 1ª parcela', l.venc),
@@ -233,6 +228,12 @@ async function formularioVenda(raiz, { ultima, aoLista, aoRegistrar }) {
   const sSub = h('b', {}, moeda(0)), sDesc = h('b', {}, moeda(0)), sAcr = h('b', {}, moeda(0)), sTotal = h('b', {}, moeda(0));
   const linhaTroco = h('div', { class: 'linha', hidden: true }, h('span', {}, 'Troco'), h('b', {}, moeda(0)));
   const campoRecebido = h('div', { hidden: true }, campo('Valor recebido em dinheiro (R$)', recebido));
+  const pagoSim = entrada('radio', { name: 'pago_entrega', value: 'sim' }); pagoSim.checked = true;
+  const pagoNao = entrada('radio', { name: 'pago_entrega', value: 'nao' });
+  const notaPago = h('small', { class: 'suave' });
+  const blocoPago = h('div', { class: 'painel', style: 'padding:8px 10px;display:grid;gap:4px', hidden: true },
+    h('b', {}, 'A venda já foi paga?'), h('label', { class: 'marcar' }, pagoSim, 'Sim, já foi paga'), h('label', { class: 'marcar' }, pagoNao, 'Ainda não — lançar em Contas a receber'), notaPago);
+  const naoPago = () => !!entrega.value && pagoNao.checked;
   const avisoNeg = h('div', { class: 'aviso-box', hidden: true });
   const erroBox = h('div', { class: 'erro-box', role: 'alert', hidden: true });
   const labelDesc = h('span', { class: 'rot' }, 'Desconto (R$)');
@@ -251,6 +252,8 @@ async function formularioVenda(raiz, { ultima, aoLista, aoRegistrar }) {
     sSub.textContent = moeda(sub); sDesc.textContent = desconto ? '− ' + moeda(desconto) : moeda(0); sAcr.textContent = numero(acr.value) ? '+ ' + moeda(numero(acr.value)) : moeda(0); sTotal.textContent = moeda(total);
     cart.mostrarTotal(sub);
     pag.atualizarTotal(total);
+    blocoPago.hidden = !entrega.value;
+    notaPago.textContent = naoPago() ? `Será lançado em Contas a receber, com vencimento em ${dataBR(entrega.value)} (data da entrega).` : '';
     const din = pag.valorDinheiro(total);
     campoRecebido.hidden = din <= 0;
     linhaTroco.hidden = !(din > 0 && numero(recebido.value) > 0);
@@ -260,7 +263,7 @@ async function formularioVenda(raiz, { ultima, aoLista, aoRegistrar }) {
     if (neg.length) avisoNeg.textContent = `Atenção: ${neg.length === 1 ? 'este produto vai' : 'estes produtos vão'} ficar com estoque negativo — ${neg.join('; ')}. A venda pode ser registrada mesmo assim.`;
   };
   descPct.addEventListener('change', () => { labelDesc.textContent = descPct.checked ? 'Desconto (%)' : 'Desconto (R$)'; atualizar(); });
-  [desc, acr, recebido].forEach(el => el.addEventListener('input', atualizar));
+  [desc, acr, recebido, entrega, pagoSim, pagoNao].forEach(el => { el.addEventListener('input', atualizar); el.addEventListener('change', atualizar); });
   cart = carrinhoVenda(produtos, atualizar);
   pag = pagamentosVenda(atualizar);
 
@@ -274,7 +277,8 @@ async function formularioVenda(raiz, { ultima, aoLista, aoRegistrar }) {
       const { desconto, total } = calc();
       const pagamentos = pag.obter(total);
       if (pag.temPrazo() && !cliente.value) throw new Error('Venda a prazo precisa de um cliente. Escolha ou cadastre um cliente.');
-      const r = await chamar('vendas:salvar', { cliente_id: cliente.value || null, data: data.value, entrega: entrega.value || null, desconto, acrescimo: numero(acr.value), obs: obs.value, itens, pagamentos });
+      if (naoPago() && !cliente.value) throw new Error('Venda ainda não paga precisa de um cliente. Escolha ou cadastre um cliente.');
+      const r = await chamar('vendas:salvar', { cliente_id: cliente.value || null, data: data.value, entrega: entrega.value || null, pago: !naoPago(), desconto, acrescimo: numero(acr.value), obs: obs.value, itens, pagamentos });
       toast(`Venda #${r.id} registrada — ${moeda(r.total)}.`, 'ok');
       if (r.negativos && r.negativos.length) toast('Atenção: ' + r.negativos.map(n => `${n.nome} ficou com estoque ${qtd(n.saldo)}`).join('; '), 'erro');
       aoRegistrar(r);
@@ -291,13 +295,13 @@ async function formularioVenda(raiz, { ultima, aoLista, aoRegistrar }) {
       h('div', { class: 'venda-topo' },
         painel('Produtos', cart.el),
         painel('Cliente', h('div', { class: 'rolar', style: 'display:grid;gap:10px;align-content:start' },
-          h('div', { class: 'com-botao' }, campo('Cliente', cliente), h('button', { type: 'button', class: 'btn sec', style: 'margin-bottom:12px', onclick: () => rodar(null, novoCliente) }, '+ Novo')),
+          h('div', { class: 'com-botao' }, campo('Cliente', cliente), h('button', { type: 'button', class: 'btn sec', style: 'height:34px', onclick: () => rodar(null, novoCliente) }, '+ Novo')),
           campo('Data da venda', data), campo('Data da entrega', entrega, 'Opcional')))),
       painel(personalizados ? 'Observação / personalização' : 'Observação', obs)),
     h('div', { class: 'venda-dir' },
       painel('Pagamento', h('div', { class: 'rolar', style: 'display:grid;gap:10px;align-content:start' },
         h('div', { class: 'desc-linha' }, h('label', { class: 'campo' }, labelDesc, desc), h('label', { class: 'marcar', style: 'height:34px' }, descPct, 'em %')),
-        campo('Frete / acréscimo (R$)', acr), pag.el, campoRecebido)),
+        campo('Frete / acréscimo (R$)', acr), blocoPago, pag.el, campoRecebido)),
       h('section', { class: 'painel resumo-fixo' },
         h('div', { class: 'linha' }, h('span', {}, 'Subtotal'), sSub), h('div', { class: 'linha' }, h('span', {}, 'Desconto'), sDesc), h('div', { class: 'linha' }, h('span', {}, 'Frete / acréscimo'), sAcr),
         h('div', { class: 'total' }, h('span', { class: 'suave' }, 'Total'), sTotal), linhaTroco, avisoNeg, erroBox, btn)));

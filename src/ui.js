@@ -44,6 +44,7 @@ const ICONES = {
   relatorio: '<path d="M4 2h6l3 3v9H4zM10 2v3h3M6 8h5M6 11h5"/>',
   usuarios: '<circle cx="8" cy="5" r="2.800"/><path d="M2.500 14c.5-3 2.800-4.500 5.500-4.500s5 1.500 5.500 4.500"/>',
   config: '<circle cx="8" cy="8" r="2.200"/><path d="M8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M12.600 3.400l-1.400 1.400M4.800 11.200l-1.400 1.400"/>',
+  balanco: '<path d="M3 2.500h10v11H3zM5.500 6l1.200 1.200L9 4.900M5.500 10.500h5"/>',
   dashboard: '<path d="M2 13V8M6 13V3M10 13V6M14 13V10"/>',
   sair: '<path d="M6 2.500H3v11h3M10 5l3 3-3 3M13 8H6"/>'
 };
@@ -95,7 +96,7 @@ const RAMOS = {
   },
   mercado: {
     nome: 'Mercado / mercearia', desc: 'Alimentos, bebidas e produtos do dia a dia.', producao: false, unidades: ['un', 'kg', 'g', 'L', 'mL', 'cx', 'pct', 'dz'],
-    produto: [{ k: 'codigo_barras', t: 'Código de barras', dica: 'Na venda, digite ou leia o código para achar o produto' }, { k: 'marca', t: 'Marca' },
+    produto: [{ k: 'codigo_barras', t: 'Código de barras', mascara: 'digitos', dica: 'Na venda, digite ou leia o código para achar o produto' }, { k: 'marca', t: 'Marca' },
       { k: 'categoria', t: 'Seção', tipo: 'select', opcoes: ['Mercearia', 'Bebidas', 'Hortifruti', 'Açougue', 'Frios e laticínios', 'Padaria', 'Limpeza', 'Higiene', 'Outros'] }, { k: 'validade', t: 'Validade', tipo: 'date' }],
     venda: []
   },
@@ -106,6 +107,19 @@ const RAMOS = {
 };
 const ramoAtual = () => RAMOS[Estado.config && Estado.config.ramo] || RAMOS.outro;
 const usaProducao = () => (Estado.config ? Estado.config.usa_producao === '1' : true);
+// Acha um produto pelo texto digitado. Ao confirmar (Enter): código exato, número igual ao código (1 acha 01),
+// código de barras ou parte única do nome. Enquanto digita, só vale o item escolhido na lista.
+function buscarProduto(produtos, texto, confirmar = false) {
+  const t = String(texto || '').trim().toLowerCase();
+  if (!t) return null;
+  const porRotulo = produtos.find(p => rotuloProduto(p).toLowerCase() === t);
+  if (porRotulo || !confirmar) return porRotulo || null;
+  const soNumero = /^\d+$/.test(t);
+  return produtos.find(p => String(p.codigo).toLowerCase() === t)
+    || (soNumero ? produtos.find(p => /^\d+$/.test(String(p.codigo)) && Number(p.codigo) === Number(t)) : null)
+    || produtos.find(p => String(extrasDe(p).codigo_barras || '').toLowerCase() === t)
+    || (() => { const r = produtos.filter(p => p.nome.toLowerCase().includes(t)); return r.length === 1 ? r[0] : null; })();
+}
 const extrasDe = p => { try { return JSON.parse(p.extras || '{}') || {}; } catch (_) { return {}; } };
 const detalhesProduto = (p, max = 3) => Object.values(extrasDe(p)).filter(Boolean).slice(0, max).map(v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? dataBR(v) : v)).join(' / ');
 
@@ -115,7 +129,7 @@ function camposDoRamo(defs, atuais = {}) {
     let el;
     if (c.tipo === 'select') el = seletor([['', '—'], ...c.opcoes.map(o => [o, o])], atuais[c.k] || '');
     else if (c.tipo === 'textarea') el = h('textarea', { maxlength: 300 }, atuais[c.k] || '');
-    else el = entrada(c.tipo || 'text', { value: atuais[c.k] || '', maxlength: 100, ...(c.tipo === 'number' ? { step: 'any', min: '0' } : {}) });
+    else { el = entrada(c.tipo || 'text', { value: atuais[c.k] || '', maxlength: 100, ...(c.tipo === 'number' ? { step: 'any', min: '0' } : {}) }); if (c.mascara) mascara(el, c.mascara); }
     return { c, el };
   });
   const nodes = refs.map(({ c, el }) => { const n = campo(c.t, el, c.dica); if (c.tipo === 'textarea') n.classList.add('span-todos'); return n; });
@@ -156,10 +170,10 @@ async function rodar(botao, fn) {
 }
 
 // ---------------------------------------------------------------- modal
-function modal({ titulo, subtitulo, corpo, largo, salvar = 'Salvar', cancelar = 'Cancelar', aoSalvar, perigo, extra }) {
+function modal({ titulo, subtitulo, corpo, largo, estreito, salvar = 'Salvar', cancelar = 'Cancelar', aoSalvar, perigo, extra }) {
   return new Promise(resolve => {
     let resultado = false;
-    const dlg = h('dialog', { class: 'modal' + (largo ? ' largo' : '') });
+    const dlg = h('dialog', { class: 'modal' + (largo ? ' largo' : '') + (estreito ? ' estreito' : '') });
     const erro = h('div', { class: 'erro-box', role: 'alert', hidden: true });
     const fechar = v => { resultado = v; dlg.close(); };
     const btnOk = h('button', { type: 'submit', class: 'btn' + (perigo ? ' perigo' : '') }, salvar);
@@ -239,14 +253,7 @@ function editorItens({ produtos, modo, itens = [], aoMudar = () => {} }) {
   const tbody = h('tbody');
   const mostraValor = modo !== 'receita';
 
-  const norm = t => String(t || '').trim().toLowerCase();
-  // Acha o produto pelo texto digitado: item da lista, código, código de barras ou (ao sair do campo) parte única do nome
-  function acharProduto(texto, parcial) {
-    const t = norm(texto);
-    if (!t) return null;
-    return mapa.get(texto) || produtos.find(p => norm(p.codigo) === t) || produtos.find(p => norm(extrasDe(p).codigo_barras) === t)
-      || (parcial ? (() => { const r = produtos.filter(p => norm(p.nome).includes(t)); return r.length === 1 ? r[0] : null; })() : null);
-  }
+  const acharProduto = (texto, parcial) => (parcial ? buscarProduto(produtos, texto, true) : mapa.get(texto) || null);
 
   function recalcular() {
     linhas.forEach(l => {
@@ -439,4 +446,37 @@ function escolherProduto(produtos, titulo = 'Todos os produtos') {
     pintar();
     modal({ titulo, subtitulo: 'Clique em um produto para escolher.', largo: true, salvar: null, cancelar: 'Fechar', corpo: h('div', { class: 'modal-corpo', style: 'padding:0' }, busca, area) }).then(() => resolve(escolhido));
   });
+}
+
+
+// ---------------------------------------------------------------- máscaras de campos
+const soDigitos = v => String(v || '').replace(/\D/g, '');
+const MASCARAS = {
+  doc: v => { // CPF (11 dígitos) ou CNPJ (14)
+    const d = soDigitos(v).slice(0, 14);
+    if (d.length <= 11) return d.slice(0, 3) + (d.length > 3 ? '.' + d.slice(3, 6) : '') + (d.length > 6 ? '.' + d.slice(6, 9) : '') + (d.length > 9 ? '-' + d.slice(9, 11) : '');
+    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}${d.length > 12 ? '-' + d.slice(12, 14) : ''}`;
+  },
+  tel: v => { // (00) 0000-0000 ou (00) 00000-0000
+    const d = soDigitos(v).slice(0, 11);
+    if (!d) return '';
+    if (d.length <= 2) return `(${d}`;
+    if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+    if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  },
+  cep: v => { const d = soDigitos(v).slice(0, 8); return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; },
+  uf: v => String(v || '').replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase(),
+  digitos: v => soDigitos(v)
+};
+const DICAS_MASCARA = { doc: '000.000.000-00 ou 00.000.000/0000-00', tel: '(00) 00000-0000', cep: '00000-000', uf: 'UF' };
+// aplica a máscara enquanto a pessoa digita (e no valor que já veio preenchido)
+function mascara(input, tipo) {
+  const f = MASCARAS[tipo];
+  if (!f) return input;
+  input.value = f(input.value);
+  input.addEventListener('input', () => { const antes = input.value; const depois = f(antes); if (antes !== depois) input.value = depois; });
+  if (DICAS_MASCARA[tipo] && !input.placeholder) input.placeholder = DICAS_MASCARA[tipo];
+  input.setAttribute('inputmode', tipo === 'uf' ? 'text' : 'numeric');
+  return input;
 }

@@ -5,17 +5,17 @@ async function abrirCadastroParceiro(tipo, p) {
     p = p || { ativo: 1 };
     const c = {
       nome: entrada('text', { value: p.nome || '', required: true, maxlength: 150 }),
-      documento: entrada('text', { value: p.documento || '', maxlength: 20, placeholder: 'CPF ou CNPJ' }),
-      telefone: entrada('text', { value: p.telefone || '', maxlength: 30 }),
+      documento: mascara(entrada('text', { value: p.documento || '', maxlength: 18 }), 'doc'),
+      telefone: mascara(entrada('text', { value: p.telefone || '', maxlength: 15 }), 'tel'),
       email: entrada('email', { value: p.email || '', maxlength: 120 }),
       endereco: entrada('text', { value: p.endereco || '', maxlength: 200 }),
       cidade: entrada('text', { value: p.cidade || '', maxlength: 80 }),
-      uf: entrada('text', { value: p.uf || '', maxlength: 2, style: 'text-transform:uppercase' }),
+      uf: mascara(entrada('text', { value: p.uf || '', maxlength: 2 }), 'uf'),
       obs: h('textarea', { maxlength: 500 }, p.obs || '')
     };
     const ativo = entrada('checkbox'); ativo.checked = !!p.ativo;
     const ok = await modal({
-      titulo: novo ? n.novo : `Editar ${p.nome}`, largo: true, salvar: novo ? 'Cadastrar' : 'Salvar',
+      titulo: novo ? n.novo : `Editar ${p.nome}`, estreito: true, salvar: novo ? 'Cadastrar' : 'Salvar',
       corpo: h('div', { class: 'modal-corpo', style: 'padding:0' },
         campo('Nome / Razão social', c.nome),
         h('div', { class: 'linha-campos dois' }, campo('CPF / CNPJ', c.documento), campo('Telefone', c.telefone)),

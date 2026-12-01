@@ -67,8 +67,8 @@ Telas.config = {
 
     // ---- Empresa e impressão
     const cfg = Estado.config;
-    const emp = { empresa: entrada('text', { value: cfg.empresa || '', maxlength: 150 }), empresa_doc: entrada('text', { value: cfg.empresa_doc || '', maxlength: 150, placeholder: 'CNPJ ou CPF' }),
-      empresa_tel: entrada('text', { value: cfg.empresa_tel || '', maxlength: 150 }), empresa_end: entrada('text', { value: cfg.empresa_end || '', maxlength: 150, placeholder: 'Rua, número, bairro, cidade' }),
+    const emp = { empresa: entrada('text', { value: cfg.empresa || '', maxlength: 150 }), empresa_doc: mascara(entrada('text', { value: cfg.empresa_doc || '', maxlength: 18 }), 'doc'),
+      empresa_tel: mascara(entrada('text', { value: cfg.empresa_tel || '', maxlength: 15 }), 'tel'), empresa_end: entrada('text', { value: cfg.empresa_end || '', maxlength: 150, placeholder: 'Rua, número, bairro, cidade' }),
       empresa_msg: entrada('text', { value: cfg.empresa_msg || '', maxlength: 200, placeholder: 'Ex.: Obrigado pela preferência!' }) };
     const modelo = seletor(MODELOS_IMPRESSAO, cfg.modelo_impressao || 'a4');
     const vendaTeste = () => ({ id: 123, criado_em: hoje2() + ' 14:30:00', cliente: 'Cliente de exemplo', extras: JSON.stringify({ entrega: hojeISO(5) }), status: 'ativa', subtotal: 130, desconto: 10, acrescimo: 0, total: 120,

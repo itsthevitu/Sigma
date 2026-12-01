@@ -195,6 +195,8 @@ const SCHEMA = [
     status VARCHAR(12) NOT NULL DEFAULT 'ativa',
     obs VARCHAR(250) NULL,
     extras TEXT NULL,
+    entrega DATE NULL,
+    entregue TINYINT(1) NOT NULL DEFAULT 0,
     usuario_id INT NULL,
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_data (criado_em), INDEX idx_cliente (cliente_id)
@@ -251,7 +253,8 @@ const TABELAS = ['usuarios', 'configuracoes', 'parceiros', 'produtos', 'receitas
 // colunas acrescentadas depois: bancos criados por versões anteriores recebem aqui
 const COLUNAS_NOVAS = [
   ['produtos', 'extras', 'TEXT NULL'], ['vendas', 'extras', 'TEXT NULL'],
-  ['vendas', 'acrescimo', 'DECIMAL(14,2) NOT NULL DEFAULT 0'], ['lancamentos', 'categoria', 'VARCHAR(40) NULL']
+  ['vendas', 'acrescimo', 'DECIMAL(14,2) NOT NULL DEFAULT 0'], ['lancamentos', 'categoria', 'VARCHAR(40) NULL'],
+  ['vendas', 'entrega', 'DATE NULL'], ['vendas', 'entregue', 'TINYINT(1) NOT NULL DEFAULT 0']
 ];
 
 // Converte o esquema escrito para MySQL no formato do SQLite

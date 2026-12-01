@@ -23,6 +23,7 @@ function criarTelaDocumento(tipo) {
           const colunas = [
             { t: 'Nº', f: l => '#' + l.id },
             { t: 'Data', f: l => dataHora(l.criado_em), cls: 'nowrap' },
+            venda ? { t: 'Entrega', f: l => l.entrega ? h('span', { class: 'nowrap' }, dataBR(l.entrega), ' ', l.entregue ? chip('Entregue', 'ok') : null) : '—' } : null,
             { t: nomes.parceiro, f: l => (venda ? l.cliente : l.fornecedor) || h('span', { class: 'suave' }, nomes.semParceiro) },
             { t: 'Pagamento', f: l => ROTULO_FORMA[l.forma] || l.forma },
             { t: 'Total', dir: true, f: l => h('b', {}, moeda(l.total)) },
@@ -54,6 +55,9 @@ function criarTelaDocumento(tipo) {
           if (!ok) return;
           await rodar(null, async () => { await chamar(`${nomes.canal}:cancelar`, { id: d.id }); toast('Documento cancelado.', 'ok'); dlgFechar(); carregar(); });
         } }, 'Cancelar documento') : null;
+        const marcarEntregue = venda && d.entrega && !Number(d.entregue) && d.status === 'ativa' ? h('button', { type: 'button', class: 'btn sec', onclick: () => rodar(null, async () => {
+          await chamar('vendas:entregar', { id: d.id }); toast('Entrega marcada como feita.', 'ok'); dlgFechar(); carregar();
+        }) }, 'Marcar como entregue') : null;
         const pdf = h('button', { type: 'button', class: 'btn sec', onclick: () => rodar(null, () => exportar('pdf', {
           titulo: `${nomes.titulo.slice(0, -1)} #${d.id}`, periodo: `${nomes.parceiro}: ${(venda ? d.cliente : d.fornecedor) || nomes.semParceiro} · ${dataHora(d.criado_em)} · ${ROTULO_FORMA[d.forma]}`,
           colunas: [{ t: 'Produto', k: 'nome' }, { t: 'Quantidade', k: 'quantidade', f: 'qtd' }, { t: 'Un.', k: 'unidade' }, { t: 'Valor unit.', k: 'v', f: 'moeda4' }, { t: 'Subtotal', k: 's', f: 'moeda' }],
@@ -73,7 +77,7 @@ function criarTelaDocumento(tipo) {
           venda && d.pagamentos && d.pagamentos.length ? tabela({ colunas: [{ t: 'Forma de pagamento', f: p => ROTULO_FORMA[p.forma] || p.forma }, { t: 'Detalhe', f: p => h('span', { class: 'suave' }, p.detalhe || '') }, { t: 'Valor', dir: true, f: p => moeda(p.valor) }], linhas: d.pagamentos }) : null,
           venda ? detalhesExtrasVenda(d) : null,
           d.obs ? h('p', { class: 'suave' }, `Obs.: ${d.obs}`) : null);
-        const dlg = modal({ titulo: `${nomes.titulo.slice(0, -1)} #${d.id}`, largo: true, salvar: null, cancelar: 'Fechar', corpo, extra: venda ? h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, cancelar, barraImpressao(d.id)) : h('span', {}, cancelar, ' ', pdf) });
+        const dlg = modal({ titulo: `${nomes.titulo.slice(0, -1)} #${d.id}`, largo: true, salvar: null, cancelar: 'Fechar', corpo, extra: venda ? h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, cancelar, marcarEntregue, barraImpressao(d.id)) : h('span', {}, cancelar, ' ', pdf) });
         dlgFechar = () => document.querySelector('dialog.modal')?.close();
         await dlg;
       }
@@ -133,6 +137,7 @@ Telas.compras = criarTelaDocumento('compra');
 function detalhesExtrasVenda(d) {
   let ex = {};
   try { ex = JSON.parse(d.extras || '{}') || {}; } catch (_) {}
-  if (!ex.entrega) return null;
-  return h('div', { class: 'painel', style: 'padding:10px 14px' }, h('span', { class: 'suave' }, 'Data de entrega: '), h('b', {}, dataBR(ex.entrega)));
+  const entrega = d.entrega || ex.entrega;
+  if (!entrega) return null;
+  return h('div', { class: 'painel', style: 'padding:10px 14px' }, h('span', { class: 'suave' }, 'Data de entrega: '), h('b', {}, dataBR(entrega)), ' ', Number(d.entregue) ? chip('Entregue', 'ok') : chip('A entregar', 'aviso'));
 }
